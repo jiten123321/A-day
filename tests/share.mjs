@@ -157,13 +157,23 @@ await s.step("sharing a tab still fills the screen normally", async () => {
 /* Safari can share a screen and can never send sound with it. Telling a
    Safari user to tick "Also share tab audio" sends them hunting for a
    checkbox that does not exist in their browser. */
-await s.step("Safari is told its screen share can never carry sound", async () => {
+/* Only Chrome and Edge, sharing a tab, with the box ticked, send any sound.
+   Safari and Firefox can both share a screen and neither can carry audio on
+   a Mac — and neither picker has the checkbox the generic advice names, so
+   each needs telling the truth about itself rather than being sent hunting. */
+const UA = {
+  safari: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
+        + "(KHTML, like Gecko) Version/17.4 Safari/605.1.15",
+  firefox: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:122.0) Gecko/20100101 Firefox/122.0"
+};
+
+const shareAs = async (ua, surface) => {
   const b2 = await launch();
   const A = await mkPage(b2);
-  await A.addInitScript(`Object.defineProperty(navigator, 'userAgent', { get: () =>
-    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15' });`);
-  await A.addInitScript(FAKE(false, "monitor"));
-  await signIn(A, room("safari"), "#doorYou");
+  if(ua) await A.addInitScript(
+    `Object.defineProperty(navigator, 'userAgent', { get: () => ${JSON.stringify(ua)} });`);
+  await A.addInitScript(FAKE(false, surface));
+  await signIn(A, room("ua"), "#doorYou");
   await openHour(A, HOUR.watch);
   await A.evaluate(() => { const g = [...document.querySelectorAll("#stageBody button")]
     .find(x => x.textContent.trim() === "Share my screen"); if(g) g.click(); });
@@ -171,14 +181,22 @@ await s.step("Safari is told its screen share can never carry sound", async () =
   const note = await A.evaluate(() =>
     document.querySelector("#stageBody .sharebar").textContent.trim());
   await b2.close();
-  return [/Safari cannot send sound/i.test(note) && /Chrome or Edge/i.test(note)
-          && !/tick Also share tab audio at the bottom of the picker/i.test(note),
-          '"' + note.slice(0, 130) + '"'];
-});
+  return note;
+};
 
-await s.step("and Chrome is not told it is Safari", async () => {
+for(const [name, ua] of [["Safari", UA.safari], ["Firefox", UA.firefox]]){
+  await s.step(name + " is told its screen share cannot carry sound on a Mac", async () => {
+    const note = await shareAs(ua, "monitor");
+    return [new RegExp(name + " cannot send sound", "i").test(note)
+            && /Chrome or Edge/i.test(note)
+            && !/only <?b?>?a tab can/i.test(note),
+            '"' + note.slice(0, 120) + '"'];
+  });
+}
+
+await s.step("and Chrome is told neither of those things", async () => {
   const r = await pair(false, "monitor");
-  return [!/Safari/i.test(r.sharer.note) && /whole screen/i.test(r.sharer.note),
+  return [!/Safari|Firefox/i.test(r.sharer.note) && /whole screen/i.test(r.sharer.note),
           '"' + r.sharer.note.slice(0, 90) + '"'];
 });
 
