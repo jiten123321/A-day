@@ -7603,7 +7603,25 @@ ACTS.watch = b => {
      beside it comes along — the panel that floats over the page covers the
      film, and the one in the rail never does. */
   const big = () => document.fullscreenElement === room || room.classList.contains("cinema");
+  /* The share's own state, declared up here because the mirror guard below
+     reads it and paintMax() runs before the old declaration site. */
+  let local = null, msg = "", mySurface = "";
+
+  /* Filling the screen with a live view of that same screen is a hall of
+     mirrors: the capture now contains the picture of itself, every frame
+     feeding the next, and the encoder has an infinite amount of nothing to
+     chew on. It locks the machine up, and it looks like the app hanging.
+
+     Only the one sharing a whole screen or a window is in any danger — the
+     other side is on a different machine and can fill their screen freely. */
+  const mirrors = () => !!local && (mySurface === "monitor" || mySurface === "window");
   const grow = () => {
+    if(mirrors()){
+      say("Not while you are sharing your whole screen — filling this screen with a "
+          + "picture of this screen feeds back on itself and locks up. Share <b>a tab</b> "
+          + "instead and you can fill the screen with it.");
+      return;
+    }
     room.classList.add("cinema");              // in place at once, whatever fullscreen does
     if(room.requestFullscreen) room.requestFullscreen().catch(() => {});
     paintMax();
@@ -7615,8 +7633,11 @@ ACTS.watch = b => {
   };
   const paintMax = () => {
     max.innerHTML = big() ? "\u2922" : "\u2921";
-    const t = big() ? "Back to the page" : "Fill the screen";
+    const t = big() ? "Back to the page"
+            : mirrors() ? "Can't fill the screen with a picture of this screen"
+            : "Fill the screen";
     max.title = t; max.setAttribute("aria-label", t);
+    max.classList.toggle("off", !big() && mirrors());
   };
   max.addEventListener("click", () => big() ? shrink() : grow());
   /* Esc leaves the big picture rather than the whole activity. Not "esc":
@@ -7712,7 +7733,6 @@ ACTS.watch = b => {
   };
 
   const pcs = new Map();
-  let local = null, msg = "";
   let askedFor = "", askedAt = 0;      // which share we asked to see, and when
   /* paintShare runs on a poll, so a message written straight into the bar is
      gone within a second and a half — every failure looked like nothing
@@ -7781,11 +7801,28 @@ ACTS.watch = b => {
     screen.classList.add("on");
     wantAudible = !!wantSound;                   // never for your own share: no echo
     applySound();
+    /* A remote audio track arrives muted and unmutes when data starts flowing.
+       Unmuting is the first moment there is anything to hear, so try again
+       there rather than only when the track was added. */
+    st.getAudioTracks().forEach(t => {
+      if(t._watched) return;
+      t._watched = true;
+      t.addEventListener("unmute", () => { applySound(); paintShare(); });
+      t.addEventListener("mute",   () => paintShare());
+    });
     /* ontrack fires once per track, so the sound can land after the picture. */
     if(wantSound && !st._soundWatch){
       st._soundWatch = true;
       st.addEventListener("addtrack", e => {
-        if(e.track && e.track.kind === "audio") applySound();
+        if(e.track && e.track.kind === "audio"){
+          if(!e.track._watched){
+            e.track._watched = true;
+            e.track.addEventListener("unmute", () => { applySound(); paintShare(); });
+            e.track.addEventListener("mute",   () => paintShare());
+          }
+          applySound();
+          paintShare();
+        }
       });
     }
   };
@@ -7933,6 +7970,7 @@ ACTS.watch = b => {
   };
 
   const stopShare = () => {
+    mySurface = "";
     if(local){ local.getTracks().forEach(t => t.stop()); local = null; }
     dropAll();
     setQual("");
@@ -7966,15 +8004,23 @@ ACTS.watch = b => {
             : "The browser wouldn't hand over a screen (" + esc(n || "unknown error") + "). On a computer, Chrome or Edge is the safest bet.");
       return;
     }
-    /* Chrome only offers sound for a TAB, and only if the box in the picker
-       is ticked. Share a whole screen, or a tab with the box left alone, and
-       you get a picture with nothing in it — which looks like a broken app on
-       the other side rather than a thing you did. Say so here, where it can
-       still be fixed, instead of leaving them to wonder. */
-    msg = local.getAudioTracks().length
-      ? ""
-      : "Sharing without sound. Chrome only sends sound for <b>a tab</b>, and only if you tick "
-        + "<b>Also share tab audio</b> at the bottom of the picker. Stop and share again to add it.";
+    /* What got shared decides what is possible, so read it rather than guess.
+       displaySurface is "browser" for a tab, "window" for one window, and
+       "monitor" for a whole screen. Only a tab can carry sound, and only if
+       the box in the picker is ticked — so a whole screen is a silent picture
+       by definition, not a thing that went wrong. */
+    const surface = (local.getVideoTracks()[0].getSettings
+                     ? local.getVideoTracks()[0].getSettings().displaySurface : "") || "";
+    const hasSound = local.getAudioTracks().length > 0;
+    msg = hasSound ? "" : (
+      surface === "monitor"
+        ? "Sharing your <b>whole screen</b>, which cannot carry sound — only <b>a tab</b> can. "
+          + "Stop, share again, pick the <b>Chrome Tab</b> row and tick <b>Also share tab audio</b>."
+      : surface === "window"
+        ? "Sharing <b>a window</b>, which cannot carry sound — only <b>a tab</b> can. "
+          + "Stop, share again, pick the <b>Chrome Tab</b> row and tick <b>Also share tab audio</b>."
+        : "Sharing without sound. Tick <b>Also share tab audio</b> at the bottom of the picker, "
+          + "which only appears for <b>a tab</b>. Stop and share again to add it.");
     SYNC.set("yt.v", "");                                              // the screen takes the stage
     const track = local.getVideoTracks()[0];
     /* The default for a captured screen is "detail" — sharp text, and frames
@@ -7985,6 +8031,7 @@ ACTS.watch = b => {
     vid.muted = true;                                                  // never echo your own audio back
     showStream(local, false);
 
+    mySurface = surface;
     SYNC.set("watch.share", { id: SYNC.id, name: ME.name || nameOf(mySide()) });
     SYNC.peers.filter(p => p.id !== SYNC.id).forEach(p => offerTo(p.id));
   });
@@ -8032,6 +8079,20 @@ ACTS.watch = b => {
     air ? GLITTER.pause() : GLITTER.resume();
   };
 
+  /* Silence has four different causes and they need four different answers.
+     Left to guess, the watcher cannot tell a share with no audio in it from
+     one the browser has muted, and neither can anybody they ask. So say it. */
+  const soundNote = () => {
+    const st = vid.srcObject;
+    if(!st) return "";
+    const a = st.getAudioTracks()[0];
+    if(!a) return " · <b>no sound in it</b> — they have to share <b>a tab</b> with "
+                 + "<b>Also share tab audio</b> ticked.";
+    if(a.muted) return " · sound is in the share but none is arriving yet…";
+    if(vid.muted) return " · <b>sound is muted here</b> — press Sound on, or tap the picture.";
+    return " · with sound.";
+  };
+
   const paintShare = () => {
     const sh = liveShare();
     const mine = !!sh && sh.id === SYNC.id;
@@ -8039,6 +8100,7 @@ ACTS.watch = b => {
     shareStop.disabled = !mine;
     sound.disabled     = !sh || mine;
     sound.textContent  = vid.muted ? "Sound on" : "Sound off";
+    paintMax();
     look.disabled      = !mine;
     const onYt = !!SYNC.get("yt.v", "");
     if(!sh){
@@ -8071,7 +8133,8 @@ ACTS.watch = b => {
         : (st === "connecting" || st === "new" || st === "checking")
           ? (" — connecting…" + (waited > 12 ? " (this is taking a while; some networks block it)" : ""))
           : " — " + esc(st || "connecting…");
-      bar.innerHTML = msg || ("<b>" + esc(sh.name || "They") + "</b> is sharing" + where);
+      bar.innerHTML = msg || ("<b>" + esc(sh.name || "They") + "</b> is sharing" + where
+                              + (on ? soundNote() : ""));
       hint.textContent = on ? "" : "Connecting to " + (sh.name || "them") + "…";
     }
   };
