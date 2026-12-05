@@ -72,6 +72,28 @@ await s.step("the seats hold: he drives his figure, she hers", async () => {
           JSON.stringify([his, hers])];
 });
 
+await s.step("each of them is one colour, the same on both screens", async () => {
+  /* Where a line sits is about who is reading it; what colour it is should be
+     about who wrote it. These used to be the same rule, so the same person
+     came out rose on one screen and marigold on the other. */
+  const seen = p => p.$$eval(".bubble", n => n.map(x => ({
+    side: x.classList.contains("her") ? "her" : x.classList.contains("you") ? "you" : "guest",
+    align: x.classList.contains("mine") ? "right" : "left",
+    bg: getComputedStyle(x).backgroundColor })));
+  for(const p of [A, B]){ await p.click("#chatLaunch"); await wait(400); }
+  await B.fill("#chatInput", "hers"); await B.press("#chatInput", "Enter");
+  await until(async () => (await seen(A)).length >= 2);
+  const his = await seen(A), hers = await seen(B);
+  const colourOf = (rows, side) => (rows.find(r => r.side === side) || {}).bg;
+  const same = ["her", "you"].every(x => colourOf(his, x) && colourOf(his, x) === colourOf(hers, x));
+  const differ = colourOf(his, "her") !== colourOf(his, "you");
+  /* and the sides still flip, because that part was right */
+  const flipped = his.every((r, i) => r.align !== hers[i].align);
+  return [same && differ && flipped,
+          "her " + colourOf(his, "her") + " · his " + colourOf(his, "you")
+          + " · same on both screens: " + same + " · sides still flip: " + flipped];
+});
+
 await s.step("no errors on either side through any of that", async () => {
   const all = [...A._errs, ...B._errs];
   return [all.length === 0, all.length ? all.slice(0, 4).join(" | ") : "clean"];
