@@ -388,15 +388,16 @@ input[type=text]::placeholder{color:rgba(36,51,80,.35)}
 .srcbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
 .srcbar input[type=text]{flex:1;min-width:180px;margin:0}
 /* fill the screen */
-.maxbtn{
+.maxbtn, .sndbtn{
   position:absolute;top:10px;right:10px;z-index:5;
   width:34px;height:34px;border-radius:9px;border:1px solid rgba(255,255,255,.3);
   background:rgba(18,32,63,.5);color:#FFF6EE;font-size:1rem;line-height:1;
   display:flex;align-items:center;justify-content:center;
   opacity:.55;transition:opacity .18s,background .18s;
 }
-.screen:hover .maxbtn, .maxbtn:focus-visible, .screen.on .maxbtn{opacity:1}
-.maxbtn:hover{background:rgba(18,32,63,.8)}
+.screen:hover .maxbtn, .maxbtn:focus-visible, .screen.on .maxbtn,
+.screen:hover .sndbtn, .sndbtn:focus-visible, .screen.on .sndbtn{opacity:1}
+.maxbtn:hover, .sndbtn:hover{background:rgba(18,32,63,.8)}
 /* The sound toggle lived in the source bar with six other buttons. On a phone
    that row wraps until it sits below the fold — measured at y=894 in a 780
    tall window — so the one control that turns the sound on could not be
@@ -405,7 +406,7 @@ input[type=text]::placeholder{color:rgba(36,51,80,.35)}
 /* .maxbtn sets display:flex, and an author rule beats the browser's own
    [hidden]{display:none}. Without this the speaker shows on the sharer's own
    preview, where there is nothing to unmute. */
-.maxbtn[hidden]{display:none}
+.maxbtn[hidden], .sndbtn[hidden]{display:none}
 .sndbtn.off{background:rgba(207,62,87,.75);border-color:rgba(255,255,255,.45);opacity:1}
 /* the four newest cabinets */
 .fight-bars{display:flex;align-items:center;gap:10px;margin:6px 0 2px}
@@ -7598,7 +7599,10 @@ ACTS.watch = b => {
   ytbox.appendChild(ytHost);
   const hint = el("div","hint","Nothing on. Paste a YouTube link, or share the tab you're playing it in.");
   const tap = el("button","tap","Tap to start");   // relabelled when it is sound that is waiting
-  const snd = el("button","maxbtn sndbtn", "\u25B6");   // relabelled by paintSnd
+  /* Its own class, not maxbtn: two buttons answering to one selector is how
+     querySelector(".maxbtn") starts returning whichever happens to be first
+     in the DOM. Same trap as the bare .ring that hid the call buttons. */
+  const snd = el("button","sndbtn", "\u25B6");          // relabelled by paintSnd
   const max = el("button","maxbtn", "\u2921");
   max.title = "Fill the screen"; max.setAttribute("aria-label","Fill the screen");
   screen.appendChild(vid); screen.appendChild(ytbox);
@@ -7813,6 +7817,9 @@ ACTS.watch = b => {
          the one press that is allowed to turn it on. */
       vid.muted = true;
       tap.textContent = tryIt ? "Tap to hear it" : "Tap to start";
+      tap.title = tryIt && isIOS
+        ? "If it is still silent, check the side switch is not on silent."
+        : "";
       screen.classList.add("needtap");
       vid.play().catch(() => {});
       paintShare();
@@ -8005,6 +8012,18 @@ ACTS.watch = b => {
   NET.relay();                         // fetched once, before anyone presses anything
   applyLook();
   const canShare = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+  /* Safari matters here because it is the one browser that can share a screen
+     and can never send sound with it — no version, no setting, no checkbox.
+     Telling a Safari user to tick "Also share tab audio" sends them looking
+     for something that does not exist. Chrome and Edge both put "Chrome" in
+     the UA, and the iOS ones put CriOS/FxiOS, so rule those out. */
+  const isSafari = /^((?!chrome|chromium|android|crios|fxios|edg).)*safari/i
+                     .test(navigator.userAgent || "");
+  /* An iPhone will not start sound without a press, and its side switch mutes
+     inline video even once it has started — which looks exactly like the page
+     being broken. iPadOS reports itself as a Mac, hence the touch check. */
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent || "")
+                || (/Macintosh/.test(navigator.userAgent || "") && navigator.maxTouchPoints > 1);
   /* Kept apart from msg on purpose. This used to be written straight into msg,
      which never gets cleared — so on a phone the share bar said "this browser
      can't share a screen" forever, including while somebody WAS sharing, in
@@ -8012,10 +8031,13 @@ ACTS.watch = b => {
      sound was coming through. A standing fact about this browser is not a
      message about what is happening now. */
   const cantShare = !canShare
-    ? "This browser can't share a screen — no phone can, and Safari on a Mac won't either. "
-      + "Open the day on a computer in Chrome, Edge or Firefox to be the one sharing. "
-      + "Watching what the other one shares works fine here."
-    : "";
+    ? "This browser can't share a screen — no phone can. Open the day on a computer "
+      + "in Chrome or Edge to be the one sharing. Watching what the other one shares "
+      + "works fine here."
+    : isSafari
+      ? "Safari can share a screen but can never send <b>sound</b> with it — that is Safari, "
+        + "not this page. For a film, share from <b>Chrome or Edge</b> instead."
+      : "";
   if(!canShare) shareGo.disabled = true;
 
   shareGo.addEventListener("click", async () => {
@@ -8044,7 +8066,11 @@ ACTS.watch = b => {
                      ? local.getVideoTracks()[0].getSettings().displaySurface : "") || "";
     const hasSound = local.getAudioTracks().length > 0;
     msg = hasSound ? "" : (
-      surface === "monitor"
+      isSafari
+        ? "Safari cannot send sound with a screen share — no version of it can, and there is "
+          + "no setting for it. Share from <b>Chrome or Edge</b>, pick the <b>Chrome Tab</b> row "
+          + "and tick <b>Also share tab audio</b>."
+      : surface === "monitor"
         ? "Sharing your <b>whole screen</b>, which cannot carry sound — only <b>a tab</b> can. "
           + "Stop, share again, pick the <b>Chrome Tab</b> row and tick <b>Also share tab audio</b>."
       : surface === "window"
@@ -8135,7 +8161,8 @@ ACTS.watch = b => {
     if(!a) return " · <b>no sound in it</b> — they have to share <b>a tab</b> with "
                  + "<b>Also share tab audio</b> ticked.";
     if(a.muted) return " · sound is in the share but none is arriving yet…";
-    if(vid.muted) return " · <b>sound is muted here</b> — press Sound on, or tap the picture.";
+    if(vid.muted) return " · <b>sound is muted here</b> — tap the speaker on the picture."
+                       + (isIOS ? " On an iPhone, check the side switch is not on silent too." : "");
     return " · with sound.";
   };
 
