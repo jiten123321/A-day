@@ -381,8 +381,15 @@ await s.step("expanding on an upright phone turns the film and fills it", async 
   await wait(900);
   const after = await picture();
 
-  /* and if she actually rotates the phone, it should stop turning it for her */
+  /* And if she actually rotates the phone it should stop turning it for her.
+     The viewport cannot be resized while the page is filling the screen —
+     Chrome refuses to resize a maximized window — so come back out, turn the
+     phone, and go in again, which is also the order she would do it in. */
+  await P.evaluate(() => { const m = document.querySelector("#stageBody .maxbtn"); if(m) m.click(); });
+  await wait(500);
   await P.setViewportSize({ width: 852, height: 393 });
+  await wait(500);
+  await P.evaluate(() => { const m = document.querySelector("#stageBody .maxbtn"); if(m) m.click(); });
   await wait(700);
   const landscape = await picture();
   await closeAll(b2);
