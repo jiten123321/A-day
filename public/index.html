@@ -7576,7 +7576,7 @@ ACTS.watch = b => {
   const ytHost = el("div"); ytHost.id = "ytHost" + (++ACTS.watch._n);
   ytbox.appendChild(ytHost);
   const hint = el("div","hint","Nothing on. Paste a YouTube link, or share the tab you're playing it in.");
-  const tap = el("button","tap","Tap to start");
+  const tap = el("button","tap","Tap to start");   // relabelled when it is sound that is waiting
   const max = el("button","maxbtn", "\u2921");
   max.title = "Fill the screen"; max.setAttribute("aria-label","Fill the screen");
   screen.appendChild(vid); screen.appendChild(ytbox);
@@ -7740,22 +7740,65 @@ ACTS.watch = b => {
     Array.from(pcs.keys()).forEach(id => { dropPc(id); NET.forget(key(id)); });
   };
 
-  const showStream = st => {
+  /* Sound on the watching side.
+
+     This used to be three places writing vid.muted and the needtap class at
+     once, each from its own play() promise, and the promises interleaved: the
+     browser refused the unmuted play, the fallback muted it and put the prompt
+     up, and then an older play() resolved a few hundred milliseconds later and
+     took the prompt back down again. The watcher was left with a silent
+     picture and nothing on screen saying sound was there to be had.
+
+     So: one flag for what this side wants, one function that acts on it, and a
+     sequence number so a stale promise cannot touch the screen. */
+  let wantAudible = false;
+  let soundSeq = 0;
+
+  const applySound = () => {
+    const st = vid.srcObject;
+    if(!st) return;
+    const tryIt = wantAudible && st.getAudioTracks().length > 0;
+    const mine = ++soundSeq;
+    vid.muted = !tryIt;
+    vid.play().then(() => {
+      if(mine !== soundSeq) return;              // a newer attempt owns the screen
+      screen.classList.remove("needtap");
+      paintShare();
+    }).catch(() => {
+      if(mine !== soundSeq) return;
+      /* Refused. If it was sound we were refused, keep the picture and ask for
+         the one press that is allowed to turn it on. */
+      vid.muted = true;
+      tap.textContent = tryIt ? "Tap to hear it" : "Tap to start";
+      screen.classList.add("needtap");
+      vid.play().catch(() => {});
+      paintShare();
+    });
+  };
+
+  const showStream = (st, wantSound) => {
     vid.srcObject = st;
     screen.classList.add("on");
-    vid.play().then(() => screen.classList.remove("needtap"))
-              .catch(() => screen.classList.add("needtap"));
+    wantAudible = !!wantSound;                   // never for your own share: no echo
+    applySound();
+    /* ontrack fires once per track, so the sound can land after the picture. */
+    if(wantSound && !st._soundWatch){
+      st._soundWatch = true;
+      st.addEventListener("addtrack", e => {
+        if(e.track && e.track.kind === "audio") applySound();
+      });
+    }
   };
   tap.addEventListener("click", () => {
-    vid.muted = false;
-    vid.play().then(() => { screen.classList.remove("needtap"); paintShare(); }).catch(()=>{});
+    wantAudible = true;                          // a real press; sound is allowed now
+    applySound();
   });
 
   const makePc = id => {
     const pc = NET.make({
       key: key(id),
       send: (kind, extra) => sig(id, kind, extra),
-      track: st => showStream(st),
+      track: st => showStream(st, true),          // theirs: sound too
       state: (st, self) => {
         if(st === "failed") msg = NET.why(self, "picture");
         paintShare();
@@ -7893,7 +7936,7 @@ ACTS.watch = b => {
     if(local){ local.getTracks().forEach(t => t.stop()); local = null; }
     dropAll();
     setQual("");
-    vid.srcObject = null; screen.classList.remove("on","needtap");
+    vid.srcObject = null; wantAudible = false; screen.classList.remove("on","needtap");
     if((SYNC.get("watch.share", null) || {}).id === SYNC.id) SYNC.set("watch.share", null);
     paintShare();
   };
@@ -7923,7 +7966,15 @@ ACTS.watch = b => {
             : "The browser wouldn't hand over a screen (" + esc(n || "unknown error") + "). On a computer, Chrome or Edge is the safest bet.");
       return;
     }
-    msg = "";
+    /* Chrome only offers sound for a TAB, and only if the box in the picker
+       is ticked. Share a whole screen, or a tab with the box left alone, and
+       you get a picture with nothing in it — which looks like a broken app on
+       the other side rather than a thing you did. Say so here, where it can
+       still be fixed, instead of leaving them to wonder. */
+    msg = local.getAudioTracks().length
+      ? ""
+      : "Sharing without sound. Chrome only sends sound for <b>a tab</b>, and only if you tick "
+        + "<b>Also share tab audio</b> at the bottom of the picker. Stop and share again to add it.";
     SYNC.set("yt.v", "");                                              // the screen takes the stage
     const track = local.getVideoTracks()[0];
     /* The default for a captured screen is "detail" — sharp text, and frames
@@ -7932,16 +7983,15 @@ ACTS.watch = b => {
     track.contentHint = want.hint;
     track.addEventListener("ended", stopShare);                       // the browser's own stop button
     vid.muted = true;                                                  // never echo your own audio back
-    showStream(local);
+    showStream(local, false);
 
     SYNC.set("watch.share", { id: SYNC.id, name: ME.name || nameOf(mySide()) });
     SYNC.peers.filter(p => p.id !== SYNC.id).forEach(p => offerTo(p.id));
   });
   shareStop.addEventListener("click", stopShare);
   sound.addEventListener("click", () => {
-    vid.muted = !vid.muted;
-    if(!vid.muted) vid.play().catch(() => screen.classList.add("needtap"));
-    paintShare();
+    wantAudible = vid.muted;                     // pressing "Sound on" asks for sound
+    applySound();
   });
 
   bindEv("watch.rtc", async (m, by) => {
@@ -7992,7 +8042,8 @@ ACTS.watch = b => {
     look.disabled      = !mine;
     const onYt = !!SYNC.get("yt.v", "");
     if(!sh){
-      if(vid.srcObject){ vid.srcObject = null; vid.muted = true; screen.classList.remove("on","needtap"); }
+      if(vid.srcObject){ vid.srcObject = null; vid.muted = true; wantAudible = false;
+                         screen.classList.remove("on","needtap"); }
       bar.innerHTML = msg || (onYt
         ? ("<b>" + esc(SYNC.get("yt.by","Someone")) + "</b> put a video on. Play, pause and scrub move it for both of you.")
         : "");

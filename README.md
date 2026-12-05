@@ -482,6 +482,38 @@ The whole thing is a doodle: pen on paper rather than the old night theme.
 The palette tokens kept their names, so `--paper` is the ink and `--night` is
 the page. Every existing rule therefore keeps meaning what it meant.
 
+### Sound on a shared screen
+
+Two halves, and both of them bit.
+
+**The watching side was muted and said nothing about it.** A muted `<video>`
+always autoplays, so the old code's `play()` always resolved, always cleared
+the *tap to hear it* prompt, and left the watcher with a silent picture and no
+sign that sound existed. Worse, three places wrote `vid.muted` and the prompt
+at once, each from its own `play()` promise, and the promises interleaved: the
+browser refused the unmuted play, the fallback muted it and raised the prompt,
+then an older promise resolved a few hundred milliseconds later and took the
+prompt back down. Recorded on the watching side, it read:
+
+```
+ 86ms  src=v1/a1  muted=true  needtap=true
+400ms  src=v1/a1  muted=true  needtap=false     <- the stale promise
+```
+
+Now there is one flag for what this side wants to hear, one `applySound()` that
+acts on it, and a sequence number so a stale promise cannot touch the screen.
+The same recording now settles on one line, `muted=false`, and stays there.
+`ontrack` fires once per track, so the sound can arrive after the picture — the
+stream is watched for a late `addtrack` too.
+
+**The sharing side could hand over a picture with nothing in it.** Chrome only
+captures audio for **a tab**, and only if *Also share tab audio* is ticked in
+the picker. Share a whole screen, or a tab with the box left alone, and the
+other end gets silence that looks like a broken app rather than a thing you
+did. The share bar now says so, where it can still be fixed.
+
+Your own preview stays muted either way; nobody wants to hear themselves back.
+
 ## The way in
 
 The gate asks who is there before anything else, so the day knows which side of
