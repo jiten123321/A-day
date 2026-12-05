@@ -8019,6 +8019,13 @@ ACTS.watch = b => {
      the UA, and the iOS ones put CriOS/FxiOS, so rule those out. */
   const isSafari = /^((?!chrome|chromium|android|crios|fxios|edg).)*safari/i
                      .test(navigator.userAgent || "");
+  /* Firefox is the other one that can share a screen and cannot send sound
+     with it on a Mac — its picker has no audio box at all. Left to the
+     generic advice it would be sent hunting for the same checkbox Safari
+     does not have. The honest rule underneath all of this: only Chrome or
+     Edge, sharing a tab, with the box ticked, sends any sound. */
+  const isFirefox = /firefox|fxios/i.test(navigator.userAgent || "");
+
   /* An iPhone will not start sound without a press, and its side switch mutes
      inline video even once it has started — which looks exactly like the page
      being broken. iPadOS reports itself as a Mac, hence the touch check. */
@@ -8034,9 +8041,10 @@ ACTS.watch = b => {
     ? "This browser can't share a screen — no phone can. Open the day on a computer "
       + "in Chrome or Edge to be the one sharing. Watching what the other one shares "
       + "works fine here."
-    : isSafari
-      ? "Safari can share a screen but can never send <b>sound</b> with it — that is Safari, "
-        + "not this page. For a film, share from <b>Chrome or Edge</b> instead."
+    : (isSafari || isFirefox)
+      ? (isSafari ? "Safari" : "Firefox") + " can share a screen but cannot send <b>sound</b> "
+        + "with it on a Mac — that is the browser, not this page. For a film, share from "
+        + "<b>Chrome or Edge</b> instead."
       : "";
   if(!canShare) shareGo.disabled = true;
 
@@ -8066,10 +8074,10 @@ ACTS.watch = b => {
                      ? local.getVideoTracks()[0].getSettings().displaySurface : "") || "";
     const hasSound = local.getAudioTracks().length > 0;
     msg = hasSound ? "" : (
-      isSafari
-        ? "Safari cannot send sound with a screen share — no version of it can, and there is "
-          + "no setting for it. Share from <b>Chrome or Edge</b>, pick the <b>Chrome Tab</b> row "
-          + "and tick <b>Also share tab audio</b>."
+      isSafari || isFirefox
+        ? (isSafari ? "Safari" : "Firefox") + " cannot send sound with a screen share on a Mac — "
+          + "its picker has no audio to offer. Share from <b>Chrome or Edge</b>, pick the "
+          + "<b>Chrome Tab</b> row and tick <b>Also share tab audio</b>."
       : surface === "monitor"
         ? "Sharing your <b>whole screen</b>, which cannot carry sound — only <b>a tab</b> can. "
           + "Stop, share again, pick the <b>Chrome Tab</b> row and tick <b>Also share tab audio</b>."

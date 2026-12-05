@@ -9,6 +9,20 @@ import { chromium } from "playwright";
 export const BASE = process.env.QA_URL || "http://localhost:8788";
 export const wait = ms => new Promise(r => setTimeout(r, ms));
 
+/* Wait for a thing to become true rather than for a number of milliseconds.
+   A fixed sleep that is long enough on an idle machine is not long enough on
+   a busy one, and a suite that fails only when the machine is loaded teaches
+   you to ignore it. */
+export const until = async (fn, ms = 9000, step = 150) => {
+  const end = Date.now() + ms;
+  for(;;){
+    const v = await fn();
+    if(v) return v;
+    if(Date.now() > end) return v;
+    await wait(step);
+  }
+};
+
 /* a fresh room per check, so nothing inherits the last one's state */
 export const room = tag => BASE + "/?r=qa" + tag + Date.now().toString(36);
 

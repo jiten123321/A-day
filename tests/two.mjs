@@ -1,5 +1,5 @@
 /* The premise of the whole site: whatever one of them opens, the other sees. */
-import { launch, mkPage, signIn, openHour, openGame, room, wait, suite, HOUR } from "./lib.mjs";
+import { launch, mkPage, signIn, openHour, openGame, room, wait, until, suite, HOUR } from "./lib.mjs";
 const s = suite("two");
 const b = await launch();
 const URL = room("two");
@@ -42,20 +42,22 @@ await s.step("a hug he sends lands on her screen", async () => {
   await A.evaluate(() => { const c = document.querySelector(".chatbox .close"); if(c) c.click(); });
   await wait(400);
   await A.click("#hugLaunch");
-  await wait(2000);
-  const there = await B.evaluate(() => !!document.querySelector(".hugscene"));
+  const there = await until(() => B.evaluate(() => !!document.querySelector(".hugscene")));
   return [there, "hug on her screen: " + there];
 });
 
 await s.step("one board, and both of them agree about it", async () => {
   for(const p of [A, B]) await openHour(p, HOUR.arcade);
   for(const p of [A, B]) await openGame(p, "Tic tac toe");
-  await wait(600);
+  /* the board has to exist before it can be read, and on a loaded machine
+     that is later than any fixed sleep worth writing */
+  for(const p of [A, B])
+    await until(() => p.evaluate(() => document.querySelectorAll(".tcell").length === 9));
   /* ttt.turn starts on "her", so his cells should be locked */
   const lockedForHim = await A.$eval(".tcell:nth-child(5)", e => e.disabled);
   await B.evaluate(() => { const c = document.querySelectorAll(".tcell")[4]; if(c) c.click(); });
-  await wait(1600);
   const marks = p => p.$$eval(".tcell", n => n.map(x => x.textContent.trim()).join("|"));
+  await until(async () => (await marks(B)).replace(/\|/g, "").length > 0);
   const his = await marks(A), hers = await marks(B);
   return [his === hers && his.replace(/\|/g, "").length > 0 && lockedForHim,
           "his " + his + " · hers " + hers + " · his cells locked on her turn: " + lockedForHim];
@@ -63,7 +65,7 @@ await s.step("one board, and both of them agree about it", async () => {
 
 await s.step("the seats hold: he drives his figure, she hers", async () => {
   for(const p of [A, B]) await openGame(p, "Best of three");
-  await wait(600);
+  await until(() => A.evaluate(() => typeof femaleAt === "function"));
   const his  = await A.evaluate(() => ({ side: mySide(), she: femaleAt(mySide()) }));
   const hers = await B.evaluate(() => ({ side: mySide(), she: femaleAt(mySide()) }));
   return [his.side === "you" && his.she === false && hers.side === "her" && hers.she === true,
