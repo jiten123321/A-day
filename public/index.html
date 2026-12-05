@@ -616,8 +616,14 @@ input[type=text]::placeholder{color:rgba(36,51,80,.35)}
 
 /* Whose hand got there — a ring around the mound rather than a repaint of
    it. Colouring the earth itself turned the front of the mound into a flat
-   slab of teal, which is not what winning a hole should look like. */
-.ring{fill:none;stroke-width:4;opacity:0}
+   slab of teal, which is not what winning a hole should look like.
+
+   Every rule here is scoped to .hole, and has to be. These started as a bare
+   .ring, which is also what the chat's call buttons are called — so the
+   mound's opacity:0 reached across the whole page and painted the Call and
+   Video call buttons invisible. They were still there and still worked; you
+   just could not see them. Same trap as the bare .sq chess owns. */
+.hole .ring{fill:none;stroke-width:4;opacity:0}
 .hole.hers .ring{stroke:var(--marigold)}
 .hole.yours .ring{stroke:var(--teal)}
 .hole.scored .ring{animation:moleRing .55s ease-out}
@@ -626,7 +632,7 @@ input[type=text]::placeholder{color:rgba(36,51,80,.35)}
   22%{opacity:.95}
   100%{opacity:0;transform:scale(1.1)}
 }
-.ring{transform-box:fill-box;transform-origin:center}
+.hole .ring{transform-box:fill-box;transform-origin:center}
 .hole.hers .rim, .hole.hers .brow{stroke:#A9741A}
 .hole.yours .rim, .hole.yours .brow{stroke:#125F55}
 
@@ -663,7 +669,7 @@ input[type=text]::placeholder{color:rgba(36,51,80,.35)}
 
 @media (prefers-reduced-motion: reduce){
   .mole{transition:none}
-  .dust, .pop, .mallet, .ring{animation:none!important}
+  .dust, .pop, .mallet, .hole .ring{animation:none!important}
   .hole.whiff .mound, .hole.whiff .lip{animation:none}
 }
 
