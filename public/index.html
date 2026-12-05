@@ -7770,8 +7770,16 @@ ACTS.watch = b => {
   const liveShare = () => {
     const sh = SYNC.get("watch.share", null);
     if(!sh || !sh.id) return null;
-    // a tab that closed mid-share leaves the key behind; the peer list is truth
-    if(sh.id !== SYNC.id && !SYNC.peers.some(p => p.id === sh.id)) return null;
+    if(sh.id === SYNC.id) return sh;
+    /* The peer list is truth only while there is a socket to carry it. When
+       the socket drops — a wifi blip, a lid closing, the room hibernating —
+       the list empties, and the old test read that as everybody having left:
+       paintShare took the nothing-on branch and threw the picture away. The
+       peer connection itself is between the two machines and survives a
+       signalling gap perfectly well, so a film should not die of one. */
+    if(!SYNC.live) return sh;
+    // a tab that really closed mid-share leaves the key behind
+    if(!SYNC.peers.some(p => p.id === sh.id)) return null;
     return sh;
   };
 
@@ -8315,6 +8323,22 @@ ACTS.watch = b => {
   });
   window.addEventListener("beforeunload", stopShare);
   paintWho(); paintChat(); paintYt();
+
+  /* Reconnecting gets you a new id, which leaves the key naming the sharer
+     pointing at an id nobody has any more — so the share dies a few seconds
+     after the network comes back, which is worse than dying during the gap.
+     Whoever is sharing re-signs the key under the new name and offers again. */
+  let lastId = SYNC.id;
+  every(1500, () => {
+    if(!SYNC.id || SYNC.id === lastId) return;
+    const was = lastId;
+    lastId = SYNC.id;
+    if(!local || !was) return;
+    SYNC.set("watch.share", { id: SYNC.id, name: ME.name || nameOf(mySide()) });
+    dropAll();
+    SYNC.peers.filter(p => p.id !== SYNC.id).forEach(p => offerTo(p.id));
+    say("The connection dropped for a moment — picking the share back up.");
+  });
 
   every(1500, paintShare);          // the peer list decides whether a share is still live
   every(4000, readQual);

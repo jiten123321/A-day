@@ -281,4 +281,44 @@ await s.step("the share negotiates VP9 rather than falling back to VP8", async (
           "offered first: " + (used || "(nothing)") + ' · bar: "' + shown.slice(0, 70) + '"'];
 });
 
+/* A film is two hours. The signalling socket will not stay up for two hours
+   on a laptop — a wifi blip, a lid, the room hibernating — and the picture
+   has to outlive that, because the connection carrying it is between the two
+   machines and does not care. */
+await s.step("the picture survives the signalling socket dropping", async () => {
+  const b2 = await launch();
+  const URL = room("blip");
+  const A = await mkPage(b2), B = await mkPage(b2);
+  await A.addInitScript(FAKE(true, "browser", 1280, 720));
+  await signIn(A, URL, "#doorYou"); await signIn(B, URL, "#doorHer");
+  await wait(1600);
+  for(const p of [A, B]) await openHour(p, HOUR.watch);
+  await A.evaluate(() => { const g = [...document.querySelectorAll("#stageBody button")]
+    .find(x => x.textContent.trim() === "Share my screen"); if(g) g.click(); });
+  const up = await until(() => B.evaluate(() => {
+    const v = document.querySelector("#stageBody video");
+    return !!(v && v.srcObject && v.srcObject.getVideoTracks().length); }), 15000);
+
+  /* cut her socket the way a blip does, and give the old code time to act:
+     paintShare runs on a 1500ms timer */
+  await B.evaluate(() => { try { SYNC.ws.close(); } catch(e){} });
+  await wait(4000);
+  const during = await B.evaluate(() => {
+    const v = document.querySelector("#stageBody video");
+    return { live: SYNC.live, peers: SYNC.peers.length,
+             stream: !!v.srcObject,
+             tracks: v.srcObject ? v.srcObject.getVideoTracks().length : 0 }; });
+
+  /* and once it comes back */
+  const back = await until(() => B.evaluate(() => SYNC.live), 25000);
+  await wait(2500);
+  const after = await B.evaluate(() => {
+    const v = document.querySelector("#stageBody video");
+    return { live: SYNC.live, stream: !!v.srcObject,
+             tracks: v.srcObject ? v.srcObject.getVideoTracks().length : 0 }; });
+  await b2.close();
+  return [up && during.stream && during.tracks > 0 && back && after.stream && after.tracks > 0,
+          "during the gap " + JSON.stringify(during) + " · after " + JSON.stringify(after)];
+});
+
 s.done();
