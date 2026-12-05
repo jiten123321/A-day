@@ -896,8 +896,10 @@ input[type=text]::placeholder{color:rgba(36,51,80,.35)}
   background:var(--marigold);color:#12203F;font-size:1.2rem;line-height:1;
 }
 .send:hover{filter:brightness(1.08)}
-.chat-tools{display:flex;gap:16px;padding:0 18px 14px}
-.chat-tools button{background:none;border:none;color:var(--muted);font-size:.78rem;padding:0;text-decoration:underline;text-underline-offset:3px}
+.chat-tools{display:flex;gap:16px;padding:0 18px 7px}
+/* padding-block, not padding: these sit 17px tall on a phone otherwise,
+   which is under half a fingertip. The underline stays where it was. */
+.chat-tools button{background:none;border:none;color:var(--muted);font-size:.78rem;padding:7px 0;text-decoration:underline;text-underline-offset:3px}
 .chat-tools button:hover{color:var(--paper)}
 
 
@@ -1765,7 +1767,7 @@ const CFG = {
 const PLAN = [
   {t:"10:00", title:"Coffee to start",     line:"Two cups, one call. Clink through the camera.", k:"coffee"},
   {t:"10:30", title:"Question roulette",   line:"Spin it, answer it. Two skips all day.", k:"wheel"},
-  {t:"11:00", title:"The arcade games",    line:"Twelve games. Chess, ludo, snake, connect four.", k:"arcade"},
+  {t:"11:00", title:"The arcade games",    line:"Twenty-two games. Chess, ludo, snakes and ladders, connect four.", k:"arcade"},
   {t:"12:00", title:"Same order",          line:"Four picks each, blind. Then count the overlap.", k:"menu"},
   {t:"13:00", title:"Ninety seconds to draw me", line:"From memory. No photos, no undo, no being nice.", k:"draw"},
   {t:"13:30", title:"Memory match",        line:"Sixteen cards, eight things that already happened.", k:"match"},
@@ -3421,7 +3423,7 @@ ACTS.jar = b => {
     <path d="M38 24 L82 24 L96 54 Q102 66 102 84 L102 146 Q102 160 88 160 L32 160 Q18 160 18 146 L18 84 Q18 66 24 54 Z" fill="rgba(36,51,80,.06)" stroke="#243350" stroke-width="2.5" opacity=".85"/>
     <g id="slipart"></g></svg>`;
   const right = el("div");
-  const inp = el("input"); inp.type = "text"; inp.placeholder = "When the distance ends, we...";
+  const inp = el("input"); inp.type = "text"; inp.placeholder = "When the distance ends, we..."; inp.setAttribute("aria-label", "A wish for when the distance ends");
   right.appendChild(inp);
   const r = el("div","row");
   const add = el("button","btn","Add to the jar");
@@ -3805,7 +3807,7 @@ ACTS.song = b => {
      like the search is broken. */
   const row = el("div","spot-find yt");
   const find = el("input"); find.type = "text";
-  find.placeholder = "search YouTube Music, or paste a link";
+  find.placeholder = "search YouTube Music, or paste a link"; find.setAttribute("aria-label", "Search YouTube Music, or paste a link");
   const go = el("button","btn","Search");
   row.appendChild(find); row.appendChild(go);
   const said = el("div","spot-note"); said.hidden = true;
@@ -4026,6 +4028,7 @@ function c4(host, gbind){
     cells[r] = [];
     for(let c = 0; c < 7; c++){
       const d = el("button","cell");
+      d.setAttribute("aria-label", "Drop into column " + (c+1));
       d.addEventListener("click", () => drop(c));
       board.appendChild(d); cells[r][c] = d;
     }
@@ -4178,7 +4181,7 @@ function chainGame(host, gbind, gevery){
   box.appendChild(el("div","qnum","twenty seconds a turn, no repeats, no proper nouns"));
   const letter = el("div","bigletter","S");
   box.appendChild(letter);
-  const inp = el("input"); inp.type = "text"; inp.placeholder = "type the word, press enter";
+  const inp = el("input"); inp.type = "text"; inp.placeholder = "type the word, press enter"; inp.setAttribute("aria-label", "Your word");
   box.appendChild(inp);
   const r = el("div","row");
   const t = el("div","timer","0:20");
@@ -4585,6 +4588,8 @@ function tttGame(host, gbind){
   const cells = [];
   for(let i = 0; i < 9; i++){
     const b = el("button","tcell");
+    /* A blank button says nothing out loud, so name the square it stands on. */
+    b.setAttribute("aria-label", "Row " + (Math.floor(i/3)+1) + ", column " + (i%3+1));
     b.addEventListener("click", () => play(i));
     grid.appendChild(b); cells.push(b);
   }
@@ -4672,6 +4677,7 @@ function dotsGame(host, gbind){
       else {
         const idx = r*N + (c-1)/2;
         const e = el("button","edge h");
+        e.setAttribute("aria-label", "Line across, row " + (r+1) + ", position " + ((c-1)/2+1));
         e.addEventListener("click", () => draw("h", idx));
         grid.appendChild(e); hEdges[idx] = e;
       }
@@ -4681,6 +4687,7 @@ function dotsGame(host, gbind){
       if(c % 2 === 0){
         const idx = r*(N+1) + c/2;
         const e = el("button","edge v");
+        e.setAttribute("aria-label", "Line down, row " + (r+1) + ", position " + (c/2+1));
         e.addEventListener("click", () => draw("v", idx));
         grid.appendChild(e); vEdges[idx] = e;
       } else {
@@ -7435,7 +7442,7 @@ function hangmanGame(host, gbind){
   });
   box.appendChild(keys);
   const setter = el("div","setter");
-  const inp = el("input"); inp.type = "text"; inp.placeholder = "a word or short phrase for them";
+  const inp = el("input"); inp.type = "text"; inp.placeholder = "a word or short phrase for them"; inp.setAttribute("aria-label", "A word or phrase for them to guess");
   const setBtn = el("button","btn","Set it");
   setter.appendChild(inp); setter.appendChild(setBtn);
   box.appendChild(setter);
@@ -7547,7 +7554,7 @@ ACTS.watch = b => {
   const rchat = el("div","rchat");
   const clog = el("div","rchat-log");
   const crow = el("div","rchat-row");
-  const cin = el("input"); cin.type = "text"; cin.placeholder = "say something";
+  const cin = el("input"); cin.type = "text"; cin.placeholder = "say something"; cin.setAttribute("aria-label", "Say something in the watch party");
   const csend = el("button","btn","Send");
   crow.appendChild(cin); crow.appendChild(csend);
   rchat.appendChild(clog); rchat.appendChild(crow);
@@ -7600,7 +7607,7 @@ ACTS.watch = b => {
 
   const src = el("div","srcbar");
   const ytIn = el("input"); ytIn.type = "text";
-  ytIn.placeholder = "search YouTube, or paste a link";
+  ytIn.placeholder = "search YouTube, or paste a link"; ytIn.setAttribute("aria-label", "Search YouTube, or paste a link");
   const ytGo = el("button","btn","Search");
   const shareGo   = el("button","btn ghost","Share my screen");
   const shareStop = el("button","btn ghost","Stop sharing");
@@ -8087,9 +8094,10 @@ function nameGate(){
     going = true;
     ME.name = v;
     CHIME.arm();            // inside a real click, which is what browsers want
-    if(isHer(v)){ ME.side = "her"; ME.other = CFG.you; }
-    else if(isYou(v)){ ME.side = "you"; ME.other = CFG.her; }
-    else { ME.side = "guest"; ME.other = CFG.her; }
+    const doorOf = side => side === "her" ? (CFG.herDoor || CFG.her) : (CFG.youDoor || CFG.you);
+    if(isHer(v)){ ME.side = "her"; ME.other = doorOf("you"); }
+    else if(isYou(v)){ ME.side = "you"; ME.other = doorOf("her"); }
+    else { ME.side = "guest"; ME.other = doorOf("her"); }
     try { localStorage.setItem("sameSunName", v); } catch(_){}
     onKnown();
     SYNC.connect();         // the roses are four seconds of connecting time
@@ -8178,7 +8186,11 @@ function onKnown(){
   const greet = ME.side === "guest"
     ? "Hello " + ME.name + ". Someone else's day, but stay."
     : "Hello " + ME.name + ".";
-  sub.innerHTML = '<span class="hello">' + esc(greet) + '</span> Same sun, two windows. Whatever you open, she sees.';
+  /* Name the other one rather than guessing a pronoun. This line used to end
+     "she sees" for everybody, so her own screen told her she was watching
+     herself open things. */
+  sub.innerHTML = '<span class="hello">' + esc(greet) + '</span> Same sun, two windows. '
+                + 'Whatever you open, ' + esc(ME.other) + ' sees.';
   renderPresence();
 }
 
