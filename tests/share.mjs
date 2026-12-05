@@ -154,4 +154,32 @@ await s.step("sharing a tab still fills the screen normally", async () => {
   return [cinema && errs.length === 0, "cinema: " + cinema + (errs.length ? " · " + errs[0] : "")];
 });
 
+/* Safari can share a screen and can never send sound with it. Telling a
+   Safari user to tick "Also share tab audio" sends them hunting for a
+   checkbox that does not exist in their browser. */
+await s.step("Safari is told its screen share can never carry sound", async () => {
+  const b2 = await launch();
+  const A = await mkPage(b2);
+  await A.addInitScript(`Object.defineProperty(navigator, 'userAgent', { get: () =>
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15' });`);
+  await A.addInitScript(FAKE(false, "monitor"));
+  await signIn(A, room("safari"), "#doorYou");
+  await openHour(A, HOUR.watch);
+  await A.evaluate(() => { const g = [...document.querySelectorAll("#stageBody button")]
+    .find(x => x.textContent.trim() === "Share my screen"); if(g) g.click(); });
+  await wait(2500);
+  const note = await A.evaluate(() =>
+    document.querySelector("#stageBody .sharebar").textContent.trim());
+  await b2.close();
+  return [/Safari cannot send sound/i.test(note) && /Chrome or Edge/i.test(note)
+          && !/tick Also share tab audio at the bottom of the picker/i.test(note),
+          '"' + note.slice(0, 130) + '"'];
+});
+
+await s.step("and Chrome is not told it is Safari", async () => {
+  const r = await pair(false, "monitor");
+  return [!/Safari/i.test(r.sharer.note) && /whole screen/i.test(r.sharer.note),
+          '"' + r.sharer.note.slice(0, 90) + '"'];
+});
+
 s.done();

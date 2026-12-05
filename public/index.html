@@ -388,15 +388,26 @@ input[type=text]::placeholder{color:rgba(36,51,80,.35)}
 .srcbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
 .srcbar input[type=text]{flex:1;min-width:180px;margin:0}
 /* fill the screen */
-.maxbtn{
+.maxbtn, .sndbtn{
   position:absolute;top:10px;right:10px;z-index:5;
   width:34px;height:34px;border-radius:9px;border:1px solid rgba(255,255,255,.3);
   background:rgba(18,32,63,.5);color:#FFF6EE;font-size:1rem;line-height:1;
   display:flex;align-items:center;justify-content:center;
   opacity:.55;transition:opacity .18s,background .18s;
 }
-.screen:hover .maxbtn, .maxbtn:focus-visible, .screen.on .maxbtn{opacity:1}
-.maxbtn:hover{background:rgba(18,32,63,.8)}
+.screen:hover .maxbtn, .maxbtn:focus-visible, .screen.on .maxbtn,
+.screen:hover .sndbtn, .sndbtn:focus-visible, .screen.on .sndbtn{opacity:1}
+.maxbtn:hover, .sndbtn:hover{background:rgba(18,32,63,.8)}
+/* The sound toggle lived in the source bar with six other buttons. On a phone
+   that row wraps until it sits below the fold — measured at y=894 in a 780
+   tall window — so the one control that turns the sound on could not be
+   reached at all. It belongs on the picture, where every player puts it. */
+.sndbtn{right:52px}
+/* .maxbtn sets display:flex, and an author rule beats the browser's own
+   [hidden]{display:none}. Without this the speaker shows on the sharer's own
+   preview, where there is nothing to unmute. */
+.maxbtn[hidden], .sndbtn[hidden]{display:none}
+.sndbtn.off{background:rgba(207,62,87,.75);border-color:rgba(255,255,255,.45);opacity:1}
 /* the four newest cabinets */
 .fight-bars{display:flex;align-items:center;gap:10px;margin:6px 0 2px}
 .fight-side{flex:1 1 0;min-width:0}
@@ -1022,6 +1033,11 @@ input[type=text]::placeholder{color:rgba(36,51,80,.35)}
 @media (max-width:640px){
   .chatbox{right:0;left:0;bottom:0;width:100%;max-height:80vh;border-radius:20px 20px 0 0}
   body.watching .chatbox{max-height:52vh}
+  /* The hug floats at bottom:88px on the right, which on a phone is exactly
+     where the watch party's rail chat puts its Send button — measured at
+     390x780, the hug sat on top of it. It is a button, so it cannot simply
+     let taps through the way the presence chip can; it moves instead. */
+  body.inwatch .hug-launch{right:auto;left:16px}
   .callbar{padding:10px 12px 12px}
   .callbar.seeing ~ .msgs{min-height:96px}
   .chat-launch{right:16px;bottom:16px}
@@ -1056,7 +1072,13 @@ input[type=text]::placeholder{color:rgba(36,51,80,.35)}
 }
 @keyframes rip{from{transform:scale(.3);opacity:.9}to{transform:scale(3.4);opacity:0}}
 
+/* Nothing in here is clickable — it is two spans saying who is here — but it
+   is fixed with a z-index, and on a phone it moves to the bottom of the
+   screen and parks on top of the watch party's own controls. Measured at
+   390x780: it covered the Search button and the YouTube box outright. Let
+   taps go through it to whatever it is sitting on. */
 .presence{
+  pointer-events:none;
   position:fixed;top:14px;right:16px;z-index:70;max-width:calc(100vw - 32px);
   display:flex;align-items:center;gap:10px;flex-wrap:wrap;
   padding:7px 14px;border-radius:999px;border:1px solid var(--line);
@@ -7577,10 +7599,15 @@ ACTS.watch = b => {
   ytbox.appendChild(ytHost);
   const hint = el("div","hint","Nothing on. Paste a YouTube link, or share the tab you're playing it in.");
   const tap = el("button","tap","Tap to start");   // relabelled when it is sound that is waiting
+  /* Its own class, not maxbtn: two buttons answering to one selector is how
+     querySelector(".maxbtn") starts returning whichever happens to be first
+     in the DOM. Same trap as the bare .ring that hid the call buttons. */
+  const snd = el("button","sndbtn", "\u25B6");          // relabelled by paintSnd
   const max = el("button","maxbtn", "\u2921");
   max.title = "Fill the screen"; max.setAttribute("aria-label","Fill the screen");
   screen.appendChild(vid); screen.appendChild(ytbox);
-  screen.appendChild(hint); screen.appendChild(tap); screen.appendChild(max);
+  screen.appendChild(hint); screen.appendChild(tap);
+  screen.appendChild(snd); screen.appendChild(max);
 
   const rail = el("div","rail");
   const who = el("div","who");
@@ -7790,6 +7817,9 @@ ACTS.watch = b => {
          the one press that is allowed to turn it on. */
       vid.muted = true;
       tap.textContent = tryIt ? "Tap to hear it" : "Tap to start";
+      tap.title = tryIt && isIOS
+        ? "If it is still silent, check the side switch is not on silent."
+        : "";
       screen.classList.add("needtap");
       vid.play().catch(() => {});
       paintShare();
@@ -7982,10 +8012,33 @@ ACTS.watch = b => {
   NET.relay();                         // fetched once, before anyone presses anything
   applyLook();
   const canShare = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
-  if(!canShare){
-    shareGo.disabled = true;
-    msg = "This browser can't share a screen — no phone can, and Safari on a Mac won't either. Open the day on a computer in Chrome, Edge or Firefox to be the one sharing. Watching what the other one shares works fine here.";
-  }
+  /* Safari matters here because it is the one browser that can share a screen
+     and can never send sound with it — no version, no setting, no checkbox.
+     Telling a Safari user to tick "Also share tab audio" sends them looking
+     for something that does not exist. Chrome and Edge both put "Chrome" in
+     the UA, and the iOS ones put CriOS/FxiOS, so rule those out. */
+  const isSafari = /^((?!chrome|chromium|android|crios|fxios|edg).)*safari/i
+                     .test(navigator.userAgent || "");
+  /* An iPhone will not start sound without a press, and its side switch mutes
+     inline video even once it has started — which looks exactly like the page
+     being broken. iPadOS reports itself as a Mac, hence the touch check. */
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent || "")
+                || (/Macintosh/.test(navigator.userAgent || "") && navigator.maxTouchPoints > 1);
+  /* Kept apart from msg on purpose. This used to be written straight into msg,
+     which never gets cleared — so on a phone the share bar said "this browser
+     can't share a screen" forever, including while somebody WAS sharing, in
+     the one place that should have been saying who it was and whether the
+     sound was coming through. A standing fact about this browser is not a
+     message about what is happening now. */
+  const cantShare = !canShare
+    ? "This browser can't share a screen — no phone can. Open the day on a computer "
+      + "in Chrome or Edge to be the one sharing. Watching what the other one shares "
+      + "works fine here."
+    : isSafari
+      ? "Safari can share a screen but can never send <b>sound</b> with it — that is Safari, "
+        + "not this page. For a film, share from <b>Chrome or Edge</b> instead."
+      : "";
+  if(!canShare) shareGo.disabled = true;
 
   shareGo.addEventListener("click", async () => {
     if(!canShare) return;
@@ -8013,7 +8066,11 @@ ACTS.watch = b => {
                      ? local.getVideoTracks()[0].getSettings().displaySurface : "") || "";
     const hasSound = local.getAudioTracks().length > 0;
     msg = hasSound ? "" : (
-      surface === "monitor"
+      isSafari
+        ? "Safari cannot send sound with a screen share — no version of it can, and there is "
+          + "no setting for it. Share from <b>Chrome or Edge</b>, pick the <b>Chrome Tab</b> row "
+          + "and tick <b>Also share tab audio</b>."
+      : surface === "monitor"
         ? "Sharing your <b>whole screen</b>, which cannot carry sound — only <b>a tab</b> can. "
           + "Stop, share again, pick the <b>Chrome Tab</b> row and tick <b>Also share tab audio</b>."
       : surface === "window"
@@ -8036,10 +8093,25 @@ ACTS.watch = b => {
     SYNC.peers.filter(p => p.id !== SYNC.id).forEach(p => offerTo(p.id));
   });
   shareStop.addEventListener("click", stopShare);
-  sound.addEventListener("click", () => {
+  const askSound = () => {
     wantAudible = vid.muted;                     // pressing "Sound on" asks for sound
     applySound();
-  });
+  };
+  sound.addEventListener("click", askSound);
+  snd.addEventListener("click", askSound);
+
+  /* on the picture: shown only to the one watching, because the sharer's own
+     preview is muted on purpose and has nothing to toggle */
+  const paintSnd = () => {
+    const sh = liveShare();
+    const watching = !!sh && sh.id !== SYNC.id && !!vid.srcObject;
+    const hasAudio = !!(vid.srcObject && vid.srcObject.getAudioTracks().length);
+    snd.hidden = !(watching && hasAudio);
+    snd.innerHTML = vid.muted ? "\uD83D\uDD07" : "\uD83D\uDD0A";
+    const t = vid.muted ? "Turn the sound on" : "Mute it";
+    snd.title = t; snd.setAttribute("aria-label", t);
+    snd.classList.toggle("off", vid.muted);
+  };
 
   bindEv("watch.rtc", async (m, by) => {
     if(!m || m.to !== SYNC.id) return;
@@ -8089,7 +8161,8 @@ ACTS.watch = b => {
     if(!a) return " · <b>no sound in it</b> — they have to share <b>a tab</b> with "
                  + "<b>Also share tab audio</b> ticked.";
     if(a.muted) return " · sound is in the share but none is arriving yet…";
-    if(vid.muted) return " · <b>sound is muted here</b> — press Sound on, or tap the picture.";
+    if(vid.muted) return " · <b>sound is muted here</b> — tap the speaker on the picture."
+                       + (isIOS ? " On an iPhone, check the side switch is not on silent too." : "");
     return " · with sound.";
   };
 
@@ -8100,7 +8173,7 @@ ACTS.watch = b => {
     shareStop.disabled = !mine;
     sound.disabled     = !sh || mine;
     sound.textContent  = vid.muted ? "Sound on" : "Sound off";
-    paintMax();
+    paintMax(); paintSnd();
     look.disabled      = !mine;
     const onYt = !!SYNC.get("yt.v", "");
     if(!sh){
@@ -8108,7 +8181,7 @@ ACTS.watch = b => {
                          screen.classList.remove("on","needtap"); }
       bar.innerHTML = msg || (onYt
         ? ("<b>" + esc(SYNC.get("yt.by","Someone")) + "</b> put a video on. Play, pause and scrub move it for both of you.")
-        : "");
+        : cantShare);
       shareGo.disabled = !canShare;
       shareGo.textContent = "Share my screen";
       hint.textContent = "Nothing on. Paste a YouTube link, or share the tab you're playing it in.";
@@ -8143,9 +8216,15 @@ ACTS.watch = b => {
   every(700, markAir);
   every(1000, syncYt);
   every(1200, paintWho);
+  /* "watching" belongs to markAir and means something is on air; it is
+     toggled off again every 700ms when nothing is. This one means the watch
+     party is open at all, which is a different question and the one the
+     floating buttons need answering. */
+  document.body.classList.add("inwatch");
   onClose(() => {
     stopShare();
     document.body.classList.remove("watching");
+    document.body.classList.remove("inwatch");
     GLITTER.resume();
     deck.drop();
   });
