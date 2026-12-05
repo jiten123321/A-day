@@ -3,23 +3,24 @@
    getDisplayMedia is faked at the source so there is a real stream to send;
    everything after that — addTrack, the offer, ontrack, the unmuting — is the
    site's own code over a real peer connection. */
-import { launch, mkPage, signIn, openHour, room, wait, suite, HOUR } from "./lib.mjs";
+import { launch, mkPage, signIn, openHour, room, wait, until, suite, HOUR } from "./lib.mjs";
 const s = suite("share");
 
 /* a stream shaped like a shared tab. It has to RUN, not merely define a
    function: an init script that is only an arrow expression never fires, and
    the page quietly falls back to the browser's own fake capture — which has
    audio in it, so the no-sound case passes for the wrong reason. */
-const FAKE = (withAudio, surface = "browser") => `(() => {
+const FAKE = (withAudio, surface = "browser", w = 1600, h = 900) => `(() => {
   navigator.mediaDevices.getDisplayMedia = async () => {
-    const cv = document.createElement('canvas'); cv.width = 320; cv.height = 180;
+    const cv = document.createElement('canvas'); cv.width = ${w}; cv.height = ${h};
     const g = cv.getContext('2d');
     setInterval(() => { g.fillStyle = (Date.now() / 100 | 0) % 2 ? '#234567' : '#abc567';
-                        g.fillRect(0, 0, 320, 180); }, 100);
+                        g.fillRect(0, 0, ${w}, ${h}); }, 100);
     const st = cv.captureStream(15);
     /* a real capture reports what was picked; ours has to as well */
     const vt = st.getVideoTracks()[0], gs = vt.getSettings.bind(vt);
-    vt.getSettings = () => Object.assign({}, gs(), { displaySurface: '${surface}' });
+    vt.getSettings = () => Object.assign({}, gs(), { displaySurface: '${surface}',
+                                                     width: ${w}, height: ${h} });
     ${withAudio ? `const ac = new AudioContext(), o = ac.createOscillator(),
         d = ac.createMediaStreamDestination();
       o.connect(d); o.start(); st.addTrack(d.stream.getAudioTracks()[0]);` : ""}
@@ -198,6 +199,46 @@ await s.step("and Chrome is told neither of those things", async () => {
   const r = await pair(false, "monitor");
   return [!/Safari|Firefox/i.test(r.sharer.note) && /whole screen/i.test(r.sharer.note),
           '"' + r.sharer.note.slice(0, 90) + '"'];
+});
+
+/* "The quality dropped" is a feeling until it is a number. */
+await s.step("a live share reports the size it is actually sending", async () => {
+  const b2 = await launch();
+  const URL = room("qual");
+  const A = await mkPage(b2), B = await mkPage(b2);
+  await A.addInitScript(FAKE(true, "browser", 1600, 900));
+  await signIn(A, URL, "#doorYou"); await signIn(B, URL, "#doorHer");
+  await wait(1600);
+  for(const p of [A, B]) await openHour(p, HOUR.watch);
+  await A.evaluate(() => { const g = [...document.querySelectorAll("#stageBody button")]
+    .find(x => x.textContent.trim() === "Share my screen"); if(g) g.click(); });
+  /* readQual runs on a 4s timer and needs two samples */
+  const read = p => p.evaluate(() => {
+    const q = document.querySelector("#stageBody .qbar");
+    return q && !q.hidden ? q.textContent.trim() : ""; });
+  const his = await until(async () => (await read(A)).match(/\d+×\d+/) ? await read(A) : null, 20000);
+  const hers = await until(async () => (await read(B)).match(/\d+×\d+/) ? await read(B) : null, 20000);
+  await b2.close();
+  return [/\d+×\d+/.test(his || "") && /\d+×\d+/.test(hers || ""),
+          'sharer: "' + (his || "(nothing)") + '" · watcher: "' + (hers || "(nothing)") + '"'];
+});
+
+await s.step("a tab too small to be worth sharing says so", async () => {
+  const b2 = await launch();
+  const URL = room("small");
+  const A = await mkPage(b2), B = await mkPage(b2);
+  await A.addInitScript(FAKE(true, "browser", 640, 360));
+  await signIn(A, URL, "#doorYou"); await signIn(B, URL, "#doorHer");
+  await wait(1600);
+  for(const p of [A, B]) await openHour(p, HOUR.watch);
+  await A.evaluate(() => { const g = [...document.querySelectorAll("#stageBody button")]
+    .find(x => x.textContent.trim() === "Share my screen"); if(g) g.click(); });
+  const note = await until(async () => {
+    const q = await A.evaluate(() => { const e = document.querySelector("#stageBody .qbar");
+      return e && !e.hidden ? e.textContent.trim() : ""; });
+    return /window bigger|×/.test(q) ? q : null; }, 20000);
+  await b2.close();
+  return [/make the window bigger/i.test(note || ""), '"' + (note || "(nothing)") + '"'];
 });
 
 s.done();

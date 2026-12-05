@@ -7952,6 +7952,7 @@ ACTS.watch = b => {
     if(!pc || !NET.up(pc) || !pc.getStats){ qPrev = null; return setQual(""); }
 
     let relay = false, tcp = false, dur = null, ts = 0, fps = null;
+    let sentW = 0, sentH = 0;                 // what is actually going down the wire
     try {
       const rep = await pc.getStats();
       let pair = null;
@@ -7959,8 +7960,13 @@ ACTS.watch = b => {
         if(r.type === "candidate-pair" && r.state === "succeeded" && (r.nominated || r.selected || !pair)) pair = r;
         if(r.type === "outbound-rtp" && r.kind === "video"){
           dur = r.qualityLimitationDurations || null; ts = r.timestamp || 0;
+          if(r.frameWidth){ sentW = r.frameWidth; sentH = r.frameHeight; }
+          if(typeof r.framesPerSecond === "number" && fps === null) fps = r.framesPerSecond;
         }
-        if(r.type === "inbound-rtp" && r.kind === "video" && typeof r.framesPerSecond === "number") fps = r.framesPerSecond;
+        if(r.type === "inbound-rtp" && r.kind === "video"){
+          if(typeof r.framesPerSecond === "number") fps = r.framesPerSecond;
+          if(r.frameWidth){ sentW = r.frameWidth; sentH = r.frameHeight; }
+        }
       });
       if(pair) [rep.get(pair.localCandidateId), rep.get(pair.remoteCandidateId)].forEach(c => {
         if(!c) return;
@@ -7986,6 +7992,27 @@ ACTS.watch = b => {
     const slow = fps !== null && fps > 0 && fps < 12;
     qPrev = { dur, ts, slow };
 
+    /* "The quality dropped" is a feeling until it is a number. Say what is
+       actually being sent, and — for the one sharing — what was captured, so
+       a small picture can be told apart from a thin line. A tab is captured
+       at the size the tab is drawn, so a half-width window is a half-width
+       film however good the connection is. */
+    const cap = mine && local && local.getVideoTracks()[0] &&
+                local.getVideoTracks()[0].getSettings
+                  ? local.getVideoTracks()[0].getSettings() : null;
+    const size = sentW ? (sentW + "\u00D7" + sentH) : "";
+    const rate = fps !== null && fps > 0 ? (" at " + Math.round(fps) + "/s") : "";
+    let note = size ? ("<b>" + size + "</b>" + rate) : "";
+    /* Order matters. Nothing downstream can add pixels that were never
+       captured — a tab is grabbed at the size it is drawn, so a half-width
+       window is a half-width film on a perfect connection, and no amount of
+       holding the detail will rescue it. Say that first when it applies. */
+    if(note && cap && cap.width && cap.width < 1280)
+      note += " — that is all the tab is: <b>make the window bigger</b> and share again.";
+    else if(note && cap && cap.width && sentW && cap.width - sentW > 160)
+      note += " — scaled down from " + cap.width + "\u00D7" + cap.height
+            + (want === SMOOTH ? ', press <b>"Sharper picture"</b> to hold the detail instead' : "");
+
     const thru = relay ? " through the relay" : "";
     let t = "";
     if(relay && tcp)
@@ -7996,7 +8023,7 @@ ACTS.watch = b => {
       t = "Your upload can't carry this" + thru + ". The picture will go soft or jump on their side.";
     else if(!mine && slow && was && was.slow)
       t = "Only " + Math.round(fps) + " frames a second are arriving" + thru + ". That is the line between you, not the film.";
-    setQual(t);
+    setQual(t ? (note ? note + " · " + t : t) : note);
   };
 
   const stopShare = () => {
