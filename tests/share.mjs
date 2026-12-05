@@ -10,13 +10,16 @@ const s = suite("share");
    function: an init script that is only an arrow expression never fires, and
    the page quietly falls back to the browser's own fake capture — which has
    audio in it, so the no-sound case passes for the wrong reason. */
-const FAKE = withAudio => `(() => {
+const FAKE = (withAudio, surface = "browser") => `(() => {
   navigator.mediaDevices.getDisplayMedia = async () => {
     const cv = document.createElement('canvas'); cv.width = 320; cv.height = 180;
     const g = cv.getContext('2d');
     setInterval(() => { g.fillStyle = (Date.now() / 100 | 0) % 2 ? '#234567' : '#abc567';
                         g.fillRect(0, 0, 320, 180); }, 100);
     const st = cv.captureStream(15);
+    /* a real capture reports what was picked; ours has to as well */
+    const vt = st.getVideoTracks()[0], gs = vt.getSettings.bind(vt);
+    vt.getSettings = () => Object.assign({}, gs(), { displaySurface: '${surface}' });
     ${withAudio ? `const ac = new AudioContext(), o = ac.createOscillator(),
         d = ac.createMediaStreamDestination();
       o.connect(d); o.start(); st.addTrack(d.stream.getAudioTracks()[0]);` : ""}
@@ -24,11 +27,11 @@ const FAKE = withAudio => `(() => {
   };
 })()`;
 
-const pair = async withAudio => {
+const pair = async (withAudio, surface = "browser") => {
   const b = await launch();
   const URL = room("share");
   const A = await mkPage(b), B = await mkPage(b);        // A shares, B watches
-  await A.addInitScript(FAKE(withAudio));
+  await A.addInitScript(FAKE(withAudio, surface));
   await signIn(A, URL, "#doorYou"); await signIn(B, URL, "#doorHer");
   await wait(1600);
   for(const p of [A, B]) await openHour(p, HOUR.watch);
@@ -42,11 +45,16 @@ const pair = async withAudio => {
     return { stream: !!st, audio: st ? st.getAudioTracks().length : 0,
              video: st ? st.getVideoTracks().length : 0,
              muted: v.muted, paused: v.paused,
-             needtap: scr.classList.contains("needtap") }; });
+             needtap: scr.classList.contains("needtap"),
+             note: (body.querySelector(".sharebar") || {}).textContent.trim() }; });
   const sharer = await A.evaluate(() => {
     const body = document.querySelector("#stageBody");
-    return { note: (body.querySelector(".sharebar") || {}).textContent.trim().slice(0, 100),
-             ownMuted: body.querySelector("video").muted }; });
+    const mx = body.querySelector(".maxbtn");
+    return { note: (body.querySelector(".sharebar") || {}).textContent.trim().slice(0, 120),
+             ownMuted: body.querySelector("video").muted,
+             maxTitle: mx ? mx.title : null,
+             maxOff: mx ? mx.classList.contains("off") : null,
+             cinemaAfterPress: null }; });
   const errs = [...A._errs, ...B._errs];
   await b.close();
   return { watcher, sharer, errs };
@@ -73,6 +81,77 @@ await s.step("a share with no sound in it tells the sharer so", async () => {
 await s.step("and a share with sound does not nag", async () => {
   const r = await pair(true);
   return [!/Sharing without sound/i.test(r.sharer.note), '"' + r.sharer.note + '"'];
+});
+
+/* Silence has more than one cause, and the watcher has to be told which one
+   it is — otherwise "no sound" is a mystery on both ends of the line. */
+await s.step("the watching side is told it has sound", async () => {
+  const r = await pair(true);
+  return [/with sound/i.test(r.watcher.note), '"' + r.watcher.note + '"'];
+});
+
+await s.step("and told when the share had no sound in it to begin with", async () => {
+  const r = await pair(false);
+  return [/no sound in it/i.test(r.watcher.note) && /tab audio/i.test(r.watcher.note),
+          '"' + r.watcher.note + '"'];
+});
+
+/* He could only share a whole screen, and that is the root of both symptoms:
+   a monitor cannot carry sound, and filling this screen with a picture of
+   this screen is a feedback loop that reads as the app hanging. */
+await s.step("sharing a whole screen says why there is no sound", async () => {
+  const r = await pair(false, "monitor");
+  return [/whole screen/i.test(r.sharer.note) && /only <?b?>?a tab|only a tab/i.test(r.sharer.note),
+          '"' + r.sharer.note + '"'];
+});
+
+await s.step("sharing a window says the same", async () => {
+  const r = await pair(false, "window");
+  return [/a window/i.test(r.sharer.note), '"' + r.sharer.note + '"'];
+});
+
+await s.step("the sharer of a whole screen cannot fill the screen with it", async () => {
+  const b2 = await launch();
+  const URL = room("mirror");
+  const A = await mkPage(b2);
+  await A.addInitScript(FAKE(false, "monitor"));
+  await signIn(A, URL, "#doorYou");
+  await openHour(A, HOUR.watch);
+  await A.evaluate(() => { const g = [...document.querySelectorAll("#stageBody button")]
+    .find(x => x.textContent.trim() === "Share my screen"); if(g) g.click(); });
+  await wait(2500);
+  await A.evaluate(() => { const m = document.querySelector("#stageBody .maxbtn"); if(m) m.click(); });
+  await wait(800);
+  const r = await A.evaluate(() => ({
+    cinema: document.querySelector("#stageBody .room").classList.contains("cinema"),
+    full: !!document.fullscreenElement,
+    note: document.querySelector("#stageBody .sharebar").textContent.trim(),
+    title: document.querySelector("#stageBody .maxbtn").title }));
+  const errs = A._errs.slice();
+  await b2.close();
+  return [!r.cinema && !r.full && /feeds back on itself/i.test(r.note)
+          && /Can't fill the screen/i.test(r.title) && errs.length === 0,
+          "cinema=" + r.cinema + " fullscreen=" + r.full + ' · "' + r.note.slice(0, 120) + '"'
+          + (errs.length ? " · " + errs[0] : "")];
+});
+
+await s.step("sharing a tab still fills the screen normally", async () => {
+  const b2 = await launch();
+  const URL = room("tabmax");
+  const A = await mkPage(b2);
+  await A.addInitScript(FAKE(true, "browser"));
+  await signIn(A, URL, "#doorYou");
+  await openHour(A, HOUR.watch);
+  await A.evaluate(() => { const g = [...document.querySelectorAll("#stageBody button")]
+    .find(x => x.textContent.trim() === "Share my screen"); if(g) g.click(); });
+  await wait(2500);
+  await A.evaluate(() => { const m = document.querySelector("#stageBody .maxbtn"); if(m) m.click(); });
+  await wait(800);
+  const cinema = await A.evaluate(() =>
+    document.querySelector("#stageBody .room").classList.contains("cinema"));
+  const errs = A._errs.slice();
+  await b2.close();
+  return [cinema && errs.length === 0, "cinema: " + cinema + (errs.length ? " · " + errs[0] : "")];
 });
 
 s.done();
