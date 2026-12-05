@@ -381,6 +381,9 @@ input[type=text]::placeholder{color:rgba(36,51,80,.35)}
 }
 @media (max-width:820px){ .rchat-log{height:150px} }
 .rchat-log .rmsg b{color:var(--mango);font-weight:400}
+/* the same two colours the bubbles and the doors use */
+.rchat-log .rmsg.her b{color:var(--rose)}
+.rchat-log .rmsg.you b{color:var(--teal)}
 .rchat-log .empty{color:var(--muted)}
 .rchat-row{display:flex;gap:8px}
 .rchat-row input{flex:1;min-width:0;margin:0}
@@ -896,8 +899,20 @@ input[type=text]::placeholder{color:rgba(36,51,80,.35)}
   animation:pop .22s ease-out;word-wrap:break-word;
 }
 @keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-.bubble.theirs{align-self:flex-start;background:rgba(226,112,126,.22);border:1px solid rgba(226,112,126,.4);border-bottom-left-radius:5px}
-.bubble.mine{align-self:flex-end;background:rgba(244,169,60,.2);border:1px solid rgba(244,169,60,.42);border-bottom-right-radius:5px}
+.bubble.theirs{align-self:flex-start;border-bottom-left-radius:5px}
+/* Which side of the chat a line sits on is about who is reading it. What
+   colour it is should be about who wrote it — the old rules coloured by
+   mine/theirs, so the same person came out rose on one screen and marigold
+   on the other, and neither of them could say "the red ones are mine".
+   These are the colours already on their doors. */
+.bubble.her  {background:rgba(207,62,87,.17);border:1px solid rgba(207,62,87,.40)}
+.bubble.you  {background:rgba(23,121,108,.16);border:1px solid rgba(23,121,108,.38)}
+.bubble.guest{background:rgba(222,140,14,.18);border:1px solid rgba(222,140,14,.42)}
+.bubble.her   .meta{color:rgba(150,38,58,.75)}
+.bubble.you   .meta{color:rgba(14,84,75,.75)}
+.bubble.guest .meta{color:rgba(140,88,8,.75)}
+.bubble.sending{background:rgba(36,51,80,.07);border:1px dashed var(--line)}
+.bubble.mine{align-self:flex-end;border-bottom-right-radius:5px}
 .bubble .meta{display:block;font-size:.68rem;color:var(--muted);margin-top:5px;letter-spacing:.04em}
 
 .chat-foot{display:flex;gap:8px;padding:12px 14px;border-top:1px solid var(--line)}
@@ -7722,7 +7737,8 @@ ACTS.watch = b => {
     const msgs = SYNC.get("chat.msgs", []).slice(-40);
     clog.innerHTML = "";
     if(!msgs.length){ clog.appendChild(el("div","empty","Nothing said yet.")); return; }
-    msgs.forEach(m => clog.appendChild(el("div","rmsg",
+    msgs.forEach(m => clog.appendChild(el("div",
+      "rmsg " + (m.s === "her" ? "her" : m.s === "you" ? "you" : "guest"),
       "<b>" + esc(m.who || "someone") + "</b> " +
       (m.img ? "<i>sent a picture</i>" : esc(m.v || "")))));
     clog.scrollTop = clog.scrollHeight;
@@ -8729,8 +8745,9 @@ const PICS = {
   // Older messages predate the tab id; fall back to the side for those.
   const mine = m => m.cid ? m.cid === CID : m.s === mySide();
 
+  const side = m => (m && m.s === "her") ? "her" : (m && m.s === "you") ? "you" : "guest";
   const bubble = (m, mine) => {
-    const b = el("div","bubble " + (mine ? "mine" : "theirs"));
+    const b = el("div","bubble " + (mine ? "mine" : "theirs") + " " + side(m));
     if(m.img){
       const img = el("img");
       img.className = "shot";
@@ -8754,7 +8771,7 @@ const PICS = {
     if(!msgs.length && !pending.length){ list.appendChild(empty); }
     msgs.forEach(m => list.appendChild(bubble(m, mine(m))));
     pending.forEach(p => {
-      const b = el("div","bubble mine sending");
+      const b = el("div","bubble mine sending " + side({ s: mySide() }));
       b.appendChild(el("span", null, p.failed ? "" : "sending " + p.name + "…"));
       if(p.failed) b.appendChild(el("span","failed", esc(p.failed)));
       list.appendChild(b);
