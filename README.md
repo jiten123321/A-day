@@ -233,6 +233,17 @@ you; it is a cap arc plus a tuft down the back now. And the guard had the
 fists above the head rather than at the chin, which is a surrender rather than
 a stance.
 
+**Drawn for the size they are, not the size you edit them at.** The figures
+render between 30 and 62 pixels tall. At that size realism is not available —
+silhouette and colour contrast are the whole budget — so the detail that was
+worth adding is the detail that changes an outline. Feet are forward-pointing
+ellipses rather than circles, because a person who ends in two dots reads as
+being on stilts. Heads are slightly taller than they are wide. One band of
+shade down the back half of the trunk, clipped to the body, is the difference
+between a shape and a person. An ear was tried and taken out again: at `h:30`
+it is three pixels across, never reads as an ear, and softens the edge of the
+head, which is most of what there is to work with.
+
 **Two silhouettes, not one.** The first pass drew everybody the same way,
 which made the whole arcade two men. `she` gives the figure narrower
 shoulders, a waist that comes in and hips that go back out, a fringe swept
@@ -504,9 +515,9 @@ actually type. Without those, typing a real name instead of the pet name in
 `CFG` lands you on the page as a stranger — *someone else's day, but stay* —
 which is a cold thing to be told by your own present. Case does not matter.
 
-**Two roses, for her.** When the name is hers, the gate does not lift straight
-away: two roses draw themselves, the heads open one after the other, a ribbon
-ties them, a few petals let go, and the whole thing says *For you, Anu.* —
+**Two lilies, for her.** When the name is hers, the gate does not lift straight
+away: two lilies draw themselves, the heads open one after the other, a ribbon
+ties them, a few tepals let go, and the whole thing says *For you, Anu.* —
 `CFG.her`, the name he calls her, rather than whatever she typed to get in.
 Four seconds later the day opens on its own. Nothing waits for a press —
 there is nothing to press.
@@ -525,9 +536,9 @@ attribute rather than composing with it, so animating the petal directly threw
 every one of them back to the origin and they fell from the corner of the
 drawing in a neat stack. The wrapper holds the place; the animation only ever
 touches the child. There is a test that measures how far each petal starts
-from a rose, so it cannot come back.
+from a lily, so it cannot come back.
 
-For `prefers-reduced-motion`, the roses are still given — drawn, tied and
+For `prefers-reduced-motion`, the lilies are still given — drawn, tied and
 named — with nothing moving, and the four seconds stand.
 
 ## The page
