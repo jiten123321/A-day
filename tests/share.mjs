@@ -241,4 +241,44 @@ await s.step("a tab too small to be worth sharing says so", async () => {
   return [/make the window bigger/i.test(note || ""), '"' + (note || "(nothing)") + '"'];
 });
 
+/* Nothing chose a codec before, so it took Chrome's default — VP8, which
+   smears on a screen at any bitrate. The picture being grainy at a size that
+   should look fine is a codec problem, so the readout names it. */
+await s.step("the share negotiates VP9 rather than falling back to VP8", async () => {
+  const b2 = await launch();
+  const URL = room("codec");
+  const A = await mkPage(b2), B = await mkPage(b2);
+  await A.addInitScript(FAKE(true, "browser", 1280, 720));
+  /* catch the offer on its way out, without the page knowing */
+  await A.addInitScript(`(() => {
+    const set = RTCPeerConnection.prototype.setLocalDescription;
+    RTCPeerConnection.prototype.setLocalDescription = function(d){
+      if(d && d.type === 'offer' && d.sdp && /m=video/.test(d.sdp)) window.__qaSdp = d.sdp;
+      return set.apply(this, arguments);
+    };
+  })()`);
+  await signIn(A, URL, "#doorYou"); await signIn(B, URL, "#doorHer");
+  await wait(1600);
+  for(const p of [A, B]) await openHour(p, HOUR.watch);
+  await A.evaluate(() => { const g = [...document.querySelectorAll("#stageBody button")]
+    .find(x => x.textContent.trim() === "Share my screen"); if(g) g.click(); });
+  /* Read the offer the page actually sent, not a label the page wrote about
+     itself. The first payload type on the m=video line is what it is asking
+     for ahead of everything else. */
+  const used = await until(() => A.evaluate(() => {
+    const sdp = window.__qaSdp;
+    if(!sdp) return null;
+    const m = sdp.split(/\r?\n/).find(l => l.startsWith("m=video"));
+    if(!m) return null;
+    const first = m.trim().split(/\s+/)[3];
+    const map = sdp.split(/\r?\n/).find(l => l.startsWith("a=rtpmap:" + first + " "));
+    return map ? map.split(" ")[1].split("/")[0] : null;
+  }), 20000);
+  const shown = await A.evaluate(() => { const q = document.querySelector("#stageBody .qbar");
+    return q && !q.hidden ? q.textContent.trim() : ""; });
+  await b2.close();
+  return [/vp9/i.test(used || ""),
+          "offered first: " + (used || "(nothing)") + ' · bar: "' + shown.slice(0, 70) + '"'];
+});
+
 s.done();
