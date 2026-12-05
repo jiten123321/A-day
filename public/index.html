@@ -912,7 +912,7 @@ input[type=text]::placeholder{color:rgba(36,51,80,.35)}
 }
 .gate.gone{opacity:0;pointer-events:none}
 
-/* two roses, on the way in */
+/* two lilies, on the way in */
 .gate.blooming{background:var(--night)}    /* nothing of the day showing through yet */
 .gate.blooming .gate-inner{opacity:0;transition:opacity .35s;pointer-events:none}
 .bloom{
@@ -926,14 +926,22 @@ input[type=text]::placeholder{color:rgba(36,51,80,.35)}
   color:var(--mango);margin:0;opacity:0;
   animation:bloomSay .8s ease 1.5s forwards
 }
-.bloom .stem, .bloom .leaf, .bloom .petal, .bloom .core, .bloom .curl, .bloom .tie{
+.bloom .stem, .bloom .leaf, .bloom .tepal, .bloom .anther, .bloom .tie{
   fill:none;stroke:var(--ink);stroke-width:2.3;
   stroke-linecap:round;stroke-linejoin:round
 }
 .bloom .leaf{fill:var(--teal);opacity:.9}
-.bloom .petal{fill:var(--rose)}
-.bloom .core{fill:#B02F45}                 /* the centre sits deeper than the petals */
-.bloom .curl{stroke:#F7C9D1;stroke-width:2.2}
+.bloom .tepal{fill:var(--rose);stroke-width:2.1}
+/* the pale stripe down the middle of each tepal, and the freckles at the
+   throat — the two markings that say lily rather than any other flower */
+.bloom .vein{fill:none;stroke:#F7C9D1;stroke-width:1.4;stroke-linecap:round;opacity:.8}
+.bloom .freckle{fill:#8E1F35;stroke:none;opacity:.8}
+/* stamens stand out past the flower; a rose has nothing sticking out of it */
+.bloom .filament{fill:none;stroke:var(--ink);stroke-width:1.5;stroke-linecap:round;opacity:.75}
+.bloom .anther{fill:var(--marigold);stroke-width:1.3}
+.bloom .pistil{stroke:#F7C9D1;stroke-width:1.8;opacity:.95}
+.bloom .stigma{fill:#F0B9C4;stroke:var(--ink);stroke-width:1.1}
+.bloom .throat{fill:#8E1F35;stroke:none;opacity:.6}
 .bloom .tie{stroke:var(--marigold);stroke-width:2.6;opacity:0;
   animation:bloomLeaf .5s ease 1.1s forwards}
 .bloom .drift{fill:var(--rose);stroke:none;opacity:0}
@@ -5679,7 +5687,7 @@ const FIG = {
 
   /* one limb: upper segment out of (x,y) at a1, lower at a2, ending in a
      hand or a foot */
-  limb(ctx, x, y, a1, a2, l1, l2, w, col, endR, endCol){
+  limb(ctx, x, y, a1, a2, l1, l2, w, col, endR, endCol, foot){
     const D = Math.PI / 180;
     const ex = x + Math.cos(a1*D) * l1, ey = y + Math.sin(a1*D) * l1;
     const hx = ex + Math.cos(a2*D) * l2, hy = ey + Math.sin(a2*D) * l2;
@@ -5690,7 +5698,15 @@ const FIG = {
     ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(ex,ey); ctx.lineTo(hx,hy); ctx.stroke();
     if(endR){
       ctx.fillStyle = endCol || col; ctx.strokeStyle = FIG.ink; ctx.lineWidth = 1.2;
-      ctx.beginPath(); ctx.arc(hx, hy, endR, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.beginPath();
+      /* A foot is longer than it is wide and it points where the figure
+         faces. Drawn as a circle, as it was, forty pixels of person ends in
+         two dots and reads as stilts. Everything is drawn facing right, so
+         the toe goes forward in +x and the canvas flip takes care of the
+         rest. */
+      if(foot) ctx.ellipse(hx + endR*0.46, hy + endR*0.10, endR*1.58, endR*0.74, 0, 0, 7);
+      else     ctx.ellipse(hx, hy, endR*1.06, endR*0.96, 0, 0, 7);
+      ctx.fill(); ctx.stroke();
     }
     return [hx, hy];
   },
@@ -5719,7 +5735,7 @@ const FIG = {
     FIG.limb(ctx, x - h*0.05, shoY, (p.ba||[100,80])[0], (p.ba||[100,80])[1],
              armT, armF, h*0.072, FIG.far(shirt), h*0.052, FIG.far(skin));
     FIG.limb(ctx, x - h*0.05, hipY, (p.bl||[86,90])[0], (p.bl||[86,90])[1],
-             legT, legS, h*0.082, FIG.far(trews), h*0.058, "#2A1D12");
+             legT, legS, h*0.082, FIG.far(trews), h*0.058, "#241A12", true);
 
     /* Her hair falls behind her shoulders, so it goes on before the body
        does — drawn after the trunk it would sit on top of her shirt. */
@@ -5755,19 +5771,37 @@ const FIG = {
     ctx.lineTo(x - h*hw, hipY + h*0.01);
     ctx.quadraticCurveTo(x - h*ww, waistY, x - h*sw, shoY + h*0.02);
     ctx.closePath(); ctx.fill(); ctx.stroke();
+    /* A flat fill reads as paper. One band of shade down the back half, kept
+       inside the body by a clip, is the whole difference between a shape and
+       a person at this size. */
+    ctx.save(); ctx.clip();
+    ctx.fillStyle = "rgba(36,51,80,.13)";
+    ctx.fillRect(x - h*sw - 1, shoY - h*0.12, h*(sw*0.78), h*0.72);
+    ctx.restore();
+    /* a collar, so the shirt has a top */
+    ctx.strokeStyle = "rgba(36,51,80,.30)"; ctx.lineWidth = Math.max(0.9, h*0.022);
+    ctx.beginPath();
+    ctx.moveTo(x - h*0.055, shoY - h*0.015);
+    ctx.quadraticCurveTo(x + h*0.015, shoY + h*0.055, x + h*0.085, shoY - h*0.015);
+    ctx.stroke();
     /* a belt, so the legs start somewhere */
     ctx.strokeStyle = "rgba(36,51,80,.35)"; ctx.lineWidth = Math.max(1, h*0.03);
     ctx.beginPath(); ctx.moveTo(x - h*hw*0.95, hipY - h*0.01); ctx.lineTo(x + h*hw*0.95, hipY - h*0.01); ctx.stroke();
 
     /* the near side */
     FIG.limb(ctx, x + h*0.05, hipY, (p.fl||[94,88])[0], (p.fl||[94,88])[1],
-             legT, legS, h*0.088, trews, h*0.062, "#2A1D12");
+             legT, legS, h*0.088, trews, h*0.062, "#2A1D12", true);
     FIG.limb(ctx, x + h*0.05, shoY, (p.fa||[92,72])[0], (p.fa||[92,72])[1],
              armT, armF, h*0.078, shirt, h*0.056, skin);
 
     /* head, turned the way it is going */
     ctx.fillStyle = skin; ctx.strokeStyle = FIG.ink; ctx.lineWidth = Math.max(1.3, h*0.036);
-    ctx.beginPath(); ctx.arc(x + h*0.02, headY, hr, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(x + h*0.02, headY, hr*0.94, hr*1.06, 0, 0, 7);
+    ctx.fill(); ctx.stroke();
+    /* No ear. At h:30 one is three pixels across — it never reads as an ear,
+       it only softens the edge of the head, and the edge of the head is most
+       of what you have to work with at this size. */
     /* Hair as a cap across the top and a tuft down the back. The first
        version closed its path across the face and filled the lot, which
        left every one of them looking away from you. */
@@ -8100,13 +8134,13 @@ function nameGate(){
     else { ME.side = "guest"; ME.other = doorOf("her"); }
     try { localStorage.setItem("sameSunName", v); } catch(_){}
     onKnown();
-    SYNC.connect();         // the roses are four seconds of connecting time
+    SYNC.connect();         // the lilies are four seconds of connecting time
 
     const open = () => {
       gate.classList.add("gone");
       setTimeout(() => { if(gate.parentNode) gate.remove(); }, 800);
     };
-    if(ME.side === "her") roses(gate, open); else open();
+    if(ME.side === "her") lilies(gate, open); else open();
   }
 
   /* Whoever came through last time gets a tag on their door. The name box is
@@ -8126,48 +8160,76 @@ function nameGate(){
   } catch(_){}
 }
 
-/* Two roses, given rather than shown: they arrive, they are held out for a
+/* Two lilies, given rather than shown: they arrive, they are held out for a
    moment, and they are gone in four seconds whether or not anybody presses
    anything. Nothing here waits for her — the day is already opening behind
    them. */
-function roses(gate, after){
+function lilies(gate, after){
   const bloom = el("div","bloom");
-  /* a few petals letting go, from the roses themselves */
+  /* a few tepals letting go, from the lilies themselves */
   let petals = "";
   [[108,104],[210,118]].forEach((at, r) => {
     for(let i = 0; i < 3; i++){
-      const x = at[0] + (Math.random()*40 - 20), y = at[1] + (Math.random()*26 - 13);
+      const x = at[0] + (Math.random()*42 - 21), y = at[1] + (Math.random()*28 - 14);
       petals += '<g transform="translate(' + x.toFixed(0) + ' ' + y.toFixed(0)
               + ') rotate(' + (Math.random()*360).toFixed(0) + ')">'
-              + '<path class="drift" d="M0 0 c6-5 13 0 10 7 c-3 7-13 6-15-1 c-1-4 1-5 5-6z"'
+              + '<path class="drift" d="M0 0 C-3-5-4-11-2-16 C-1-18 1-18 2-16 C4-11 3-5 0 0z"'
               + ' style="animation-delay:' + (1.5 + r*.25 + Math.random()*1.1).toFixed(2) + 's"/></g>';
     }
   });
-  /* Five petals around a spiral centre — the way anybody draws a rose when
-     asked to, and the only way it still reads as one at this size. */
+
+  /* A lily is six pointed tepals that curl back at the tip, a pale stripe
+     down the middle of each, freckles at the throat, and six stamens that
+     stand out past the flower with a heavy anther on the end. The stamens
+     are the half that makes it a lily rather than a star — a rose has
+     nothing sticking out of it. */
   const head = () => {
     let out = '<g class="head">';
-    for(let a = 0; a < 5; a++){
-      out += '<path class="petal" transform="rotate(' + (a * 72 - 90) + ')"'
-           + ' d="M0 0 C-13-7-21-21-13-31 C-4-41 13-38 18-26 C22-15 12-4 0 0z"/>';
+    for(let a = 0; a < 6; a++){
+      const rot = ' transform="rotate(' + (a * 60) + ')"';
+      out += '<path class="tepal"' + rot
+           + ' d="M0 2 C-7-9-11-23-7-34 C-5-40-2-45 0-47 C2-45 5-40 7-34 C11-23 7-9 0 2z"/>';
     }
-    out += '<circle class="core" r="13"/>'
-         + '<path class="curl" d="M0-8 C6-8 9-2 6 3 C2 9-7 7-8 0 C-10-9-1-15 7-12"/>'
+    /* the pale stripe and the freckles sit on top of the tepals */
+    for(let a = 0; a < 6; a++){
+      const rot = ' transform="rotate(' + (a * 60) + ')"';
+      out += '<path class="vein"' + rot + ' d="M0-9 C-1-19 0-28 0-37"/>';
+      out += '<g' + rot + '>'
+           + '<circle class="freckle" cx="-2.6" cy="-12" r="1.3"/>'
+           + '<circle class="freckle" cx="2.4" cy="-17" r="1.15"/>'
+           + '<circle class="freckle" cx="-1.8" cy="-22" r="1"/>'
+           + '</g>';
+    }
+    /* six stamens, offset between the tepals, each with an anther on it */
+    for(let a = 0; a < 6; a++){
+      const rot = ' transform="rotate(' + (a * 60 + 30) + ')"';
+      out += '<g' + rot + '>'
+           + '<path class="filament" d="M0 0 C-1-12-3-23-2-32"/>'
+           + '<ellipse class="anther" cx="-2" cy="-36" rx="2.2" ry="4.6"'
+           + ' transform="rotate(-16 -2 -36)"/>'
+           + '</g>';
+    }
+    /* Seen face on, the pistil comes toward you rather than across, so it
+       reads as the centre of the flower and not a seventh stamen. */
+    out += '<circle class="throat" r="5.2"/>'
+         + '<circle class="stigma" cx="0" cy="0" r="2.6"/>'
          + '</g>';
     return out;
   };
 
   bloom.innerHTML =
-      '<svg class="bloomart" viewBox="62 56 200 226" role="img" aria-label="Two roses">'
-    + '<g class="rose one">'
+      '<svg class="bloomart" viewBox="56 44 212 240" role="img" aria-label="Two lilies">'
+    + '<g class="lily one">'
     +   '<path class="stem" d="M163 268 C 150 220 128 176 112 132"/>'
-    +   '<path class="leaf" d="M143 212 C 120 208 106 190 108 174 C 128 178 140 194 143 212z"/>'
-    +   '<path class="leaf" d="M152 236 C 174 228 184 210 180 195 C 162 200 152 218 152 236z"/>'
+    /* lily leaves are long and narrow and run up the stem, not out from it */
+    +   '<path class="leaf" d="M140 204 C 123 192 116 173 120 158 C 135 169 141 188 140 204z"/>'
+    +   '<path class="leaf" d="M150 233 C 165 221 170 203 166 190 C 153 200 148 219 150 233z"/>'
     +   '<g transform="translate(108 104)">' + head() + '</g>'
     + '</g>'
-    + '<g class="rose two">'
+    + '<g class="lily two">'
     +   '<path class="stem" d="M163 268 C 176 224 198 186 210 146"/>'
-    +   '<path class="leaf" d="M186 214 C 208 208 220 191 217 176 C 199 181 187 197 186 214z"/>'
+    +   '<path class="leaf" d="M185 210 C 202 198 208 180 204 165 C 190 176 184 195 185 210z"/>'
+    +   '<path class="leaf" d="M175 238 C 189 228 194 211 190 198 C 178 207 173 225 175 238z"/>'
     +   '<g transform="translate(210 118)">' + head() + '</g>'
     + '</g>'
     + '<path class="tie" d="M150 244 C 158 240 170 240 178 245"/>'
