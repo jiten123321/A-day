@@ -538,6 +538,34 @@ input[type=text]::placeholder{color:rgba(36,51,80,.35)}
   .room.cinema{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) auto}
   .room.cinema .rchat-log{height:120px;flex:0 0 auto}
 }
+
+/* A film is sixteen by nine and a phone held upright is nine by nineteen, so
+   filling the width fills about a quarter of the screen and leaves the rest
+   black. Turning the picture a quarter turn lets its long side run down the
+   long side of the phone, which is three or four times the area, without
+   asking her to rotate anything or hold it differently.
+
+   The width and height are swapped on purpose: the element is laid out
+   before it is rotated, so its width has to be the height it will occupy. */
+.room.cinema.turned{padding:0;gap:0;grid-template-rows:1fr}
+.room.cinema.turned .rail{display:none}        /* the film is the whole screen */
+.room.cinema.turned .screen{border-radius:0;border:none;background:#12203F}
+.room.cinema.turned video{
+  position:absolute;top:50%;left:50%;
+  width:100vh;height:100vw;
+  transform:translate(-50%,-50%) rotate(90deg);
+  object-fit:contain;
+}
+/* the controls turn with it, or they read sideways */
+.room.cinema.turned .maxbtn,
+.room.cinema.turned .sndbtn{transform:rotate(90deg)}
+.room.cinema.turned .maxbtn{top:auto;bottom:14px;right:14px}
+.room.cinema.turned .sndbtn{top:auto;bottom:62px;right:14px}
+/* inset:0 would be the unrotated box; it needs the swapped one like the video */
+.room.cinema.turned .tap{
+  inset:auto;top:50%;left:50%;width:100vh;height:100vw;
+  transform:translate(-50%,-50%) rotate(90deg);
+}
 .stagebox .ytbox{position:absolute;inset:0;display:none}
 .stagebox.mode-yt .ytbox{display:block}
 .stagebox.mode-yt video{display:none}
@@ -7644,6 +7672,18 @@ ACTS.watch = b => {
   /* Big picture. The whole room goes up, not just the screen, so the chat
      beside it comes along — the panel that floats over the page covers the
      film, and the one in the rail never does. */
+  /* Turn the picture a quarter turn only when it actually helps: the screen
+     has to be upright and narrow, the film has to be wider than it is tall,
+     and we have to be filling the screen in the first place. Anything else
+     and a rotated picture is worse than a small one. */
+  const shouldTurn = () => {
+    if(!room.classList.contains("cinema")) return false;
+    if(innerWidth > 820 || innerWidth > innerHeight) return false;
+    const w = vid.videoWidth, h = vid.videoHeight;
+    return !!(w && h && w > h * 1.15);
+  };
+  const paintTurn = () => room.classList.toggle("turned", shouldTurn());
+
   const big = () => document.fullscreenElement === room || room.classList.contains("cinema");
   /* The share's own state, declared up here because the mirror guard below
      reads it and paintMax() runs before the old declaration site. */
@@ -7665,11 +7705,15 @@ ACTS.watch = b => {
       return;
     }
     room.classList.add("cinema");              // in place at once, whatever fullscreen does
+    /* An iPhone will not put an arbitrary element fullscreen at all, so the
+       fixed overlay above is what actually fills her screen — and the quarter
+       turn is what makes it worth filling. */
     if(room.requestFullscreen) room.requestFullscreen().catch(() => {});
+    paintTurn();
     paintMax();
   };
   const shrink = () => {
-    room.classList.remove("cinema");
+    room.classList.remove("cinema", "turned");
     if(document.fullscreenElement) document.exitFullscreen().catch(() => {});
     paintMax();
   };
@@ -7688,7 +7732,17 @@ ACTS.watch = b => {
   const escKey = e => { if(e.key === "Escape" && big()){ e.stopPropagation(); shrink(); } };
   document.addEventListener("keydown", escKey, true);
   /* The browser's own exit (Esc, F11, the system button) has to be followed. */
-  const fsOut = () => { if(!document.fullscreenElement) room.classList.remove("cinema"); paintMax(); };
+  const fsOut = () => {
+    if(!document.fullscreenElement) room.classList.remove("cinema", "turned");
+    paintMax();
+  };
+  /* The film's own size arrives after the first frames, and she can turn the
+     phone at any point, so this is not a one-off decision. */
+  const onTurn = () => paintTurn();
+  window.addEventListener("resize", onTurn);
+  window.addEventListener("orientationchange", onTurn);
+  vid.addEventListener("loadedmetadata", onTurn);
+  vid.addEventListener("resize", onTurn);
   document.addEventListener("fullscreenchange", fsOut);
   /* A call you cannot see is a call you miss: the chat lives outside the big
      picture, and a real fullscreen hides it whatever its z-index says. */
@@ -7698,6 +7752,8 @@ ACTS.watch = b => {
     document.removeEventListener("keydown", escKey, true);
     document.removeEventListener("fullscreenchange", fsOut);
     window.removeEventListener("call:incoming", onCall);
+    window.removeEventListener("resize", onTurn);
+    window.removeEventListener("orientationchange", onTurn);
     if(room.classList.contains("cinema")) shrink();
   });
   paintMax();

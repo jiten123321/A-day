@@ -321,4 +321,54 @@ await s.step("the picture survives the signalling socket dropping", async () => 
           "during the gap " + JSON.stringify(during) + " · after " + JSON.stringify(after)];
 });
 
+/* A film is 16:9 and a phone held upright is about 9:19, so filling the
+   width fills a quarter of the screen. Turning the picture a quarter turn
+   lets its long side run down the long side of the phone. */
+await s.step("expanding on an upright phone turns the film and fills it", async () => {
+  const b2 = await launch();
+  const URL = room("turn");
+  const A = await mkPage(b2);
+  const P = await mkPage(b2, { context: { viewport: { width: 393, height: 852 },
+    isMobile: true, hasTouch: true, deviceScaleFactor: 3 } });   // iPhone 15 Pro
+  await A.addInitScript(FAKE(true, "browser", 1280, 720));
+  await signIn(A, URL, "#doorYou"); await signIn(P, URL, "#doorHer");
+  await wait(1600);
+  for(const p of [A, P]) await openHour(p, HOUR.watch);
+  await A.evaluate(() => { const g = [...document.querySelectorAll("#stageBody button")]
+    .find(x => x.textContent.trim() === "Share my screen"); if(g) g.click(); });
+  await until(() => P.evaluate(() => {
+    const v = document.querySelector("#stageBody video"); return !!(v && v.videoWidth); }), 20000);
+
+  /* the picture itself, not the element box: object-fit letterboxes inside it */
+  const picture = () => P.evaluate(() => {
+    const room = document.querySelector("#stageBody .room");
+    const v = document.querySelector("#stageBody video");
+    const r = v.getBoundingClientRect();
+    const turned = room.classList.contains("turned");
+    /* before rotation the box is w×h; the film fits inside it by contain */
+    const boxW = turned ? r.height : r.width, boxH = turned ? r.width : r.height;
+    const a = v.videoWidth / v.videoHeight;
+    const fitW = Math.min(boxW, boxH * a), fitH = fitW / a;
+    return { turned, area: Math.round(fitW * fitH),
+             shown: Math.round(fitW) + "×" + Math.round(fitH) };
+  });
+
+  const before = await picture();
+  await P.evaluate(() => { const m = document.querySelector("#stageBody .maxbtn"); if(m) m.click(); });
+  await wait(900);
+  const after = await picture();
+
+  /* and if she actually rotates the phone, it should stop turning it for her */
+  await P.setViewportSize({ width: 852, height: 393 });
+  await wait(700);
+  const landscape = await picture();
+  await b2.close();
+
+  const grew = after.area / before.area;
+  return [!before.turned && after.turned && grew > 2.5 && !landscape.turned,
+          "upright " + before.shown + " → expanded " + after.shown
+          + " (" + grew.toFixed(1) + "× the area) · un-turns when she rotates: "
+          + !landscape.turned];
+});
+
 s.done();
