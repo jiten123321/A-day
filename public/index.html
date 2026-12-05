@@ -7881,6 +7881,7 @@ ACTS.watch = b => {
     dropPc(id);
     const pc = makePc(id);
     local.getTracks().forEach(t => pc.addTrack(t, local));
+    preferSharpCodec(pc);                 // before the offer, or it is not in it
     try {
       await pc.setLocalDescription(await pc.createOffer());
       sig(id, "offer", { sdp: pc.localDescription });
@@ -7905,6 +7906,41 @@ ACTS.watch = b => {
   let want = SMOOTH;
   try { if(localStorage.getItem("sameSunShare") === "sharp") want = SHARP; } catch(_){}
 
+  /* Nothing here ever chose a codec, so it took whatever was negotiated —
+     which in Chrome means VP8. VP8 is the worst of the options for a screen:
+     it was built for camera footage, and on text and fine detail it smears
+     at any bitrate you give it. VP9 holds the same picture in roughly half
+     the bits, which is the difference between grainy and not.
+
+     AV1 is better again and is left out on purpose: it is not hardware
+     encoded on most machines, so it buys pixels with frames and can stall
+     the share outright. H264 sits behind VP9 as the hardware-accelerated
+     fallback. Order only, never a filter — dropping codecs from the list
+     means a browser that has none of yours cannot connect at all. */
+  const preferSharpCodec = pc => {
+    try {
+      if(!window.RTCRtpSender || !RTCRtpSender.getCapabilities) return;
+      const caps = RTCRtpSender.getCapabilities("video");
+      if(!caps || !caps.codecs || !caps.codecs.length) return;
+      const tr = pc.getTransceivers().find(t =>
+        t.sender && t.sender.track && t.sender.track.kind === "video");
+      if(!tr || !tr.setCodecPreferences) return;
+      const rank = c => {
+        const m = String(c.mimeType || "").toLowerCase();
+        if(m.endsWith("/vp9"))  return 0;
+        if(m.endsWith("/h264")) return 1;
+        if(m.endsWith("/vp8"))  return 2;
+        if(m.endsWith("/av1"))  return 3;
+        return 4;                                  // rtx, red, ulpfec stay put
+      };
+      const ordered = caps.codecs.slice()
+        .map((c, i) => ({ c, i }))
+        .sort((a, b) => rank(a.c) - rank(b.c) || a.i - b.i)
+        .map(x => x.c);
+      tr.setCodecPreferences(ordered);
+    } catch(_){}
+  };
+
   const tune = async pc => {
     const snd = pc.getSenders().find(x => x.track && x.track.kind === "video");
     if(!snd || !snd.getParameters) return;
@@ -7916,7 +7952,7 @@ ACTS.watch = b => {
       /* Not a target — a ceiling, and the encoder stays well under it on a
          thin line. Set too low it is just a quality cap, which is what 3Mbps
          turned out to be. */
-      p.encodings[0].maxBitrate = 8000000;
+      p.encodings[0].maxBitrate = want === SHARP ? 16000000 : 8000000;
       await snd.setParameters(p);
     } catch(_){}
   };
@@ -7953,6 +7989,7 @@ ACTS.watch = b => {
 
     let relay = false, tcp = false, dur = null, ts = 0, fps = null;
     let sentW = 0, sentH = 0;                 // what is actually going down the wire
+    let codec = "", codecId = "", kbps = 0, bytes = 0;
     try {
       const rep = await pc.getStats();
       let pair = null;
@@ -7962,12 +7999,18 @@ ACTS.watch = b => {
           dur = r.qualityLimitationDurations || null; ts = r.timestamp || 0;
           if(r.frameWidth){ sentW = r.frameWidth; sentH = r.frameHeight; }
           if(typeof r.framesPerSecond === "number" && fps === null) fps = r.framesPerSecond;
+          codecId = r.codecId || codecId; bytes = r.bytesSent || bytes;
         }
         if(r.type === "inbound-rtp" && r.kind === "video"){
           if(typeof r.framesPerSecond === "number") fps = r.framesPerSecond;
           if(r.frameWidth){ sentW = r.frameWidth; sentH = r.frameHeight; }
+          codecId = r.codecId || codecId; bytes = r.bytesReceived || bytes;
         }
       });
+      if(codecId){
+        const c = rep.get(codecId);
+        if(c && c.mimeType) codec = String(c.mimeType).split("/").pop().toUpperCase();
+      }
       if(pair) [rep.get(pair.localCandidateId), rep.get(pair.remoteCandidateId)].forEach(c => {
         if(!c) return;
         if(c.candidateType === "relay") relay = true;
@@ -7981,6 +8024,8 @@ ACTS.watch = b => {
        last stretch was actually spent held back, and whether it is still
        slow the next time we look. */
     const was = qPrev;
+    if(was && was.bytes && ts > was.ts && bytes > was.bytes)
+      kbps = Math.round(((bytes - was.bytes) * 8) / ((ts - was.ts)));   // ms → kbit/s
     let cpu = 0, band = 0;
     if(dur && was && was.dur && ts > was.ts){
       const span = (ts - was.ts) / 1000;
@@ -7990,7 +8035,7 @@ ACTS.watch = b => {
       }
     }
     const slow = fps !== null && fps > 0 && fps < 12;
-    qPrev = { dur, ts, slow };
+    qPrev = { dur, ts, slow, bytes };
 
     /* "The quality dropped" is a feeling until it is a number. Say what is
        actually being sent, and — for the one sharing — what was captured, so
@@ -8002,7 +8047,12 @@ ACTS.watch = b => {
                   ? local.getVideoTracks()[0].getSettings() : null;
     const size = sentW ? (sentW + "\u00D7" + sentH) : "";
     const rate = fps !== null && fps > 0 ? (" at " + Math.round(fps) + "/s") : "";
-    let note = size ? ("<b>" + size + "</b>" + rate) : "";
+    /* VP8 on a screen smears however many bits you give it, so say which one
+       is carrying the picture — it is the first thing to check when it looks
+       grainy and the size says it should not. */
+    const how = (codec ? " \u00B7 " + codec : "")
+              + (kbps > 60 ? " " + (kbps / 1000).toFixed(1) + " Mbps" : "");
+    let note = size ? ("<b>" + size + "</b>" + rate + how) : "";
     /* Order matters. Nothing downstream can add pixels that were never
        captured — a tab is grabbed at the size it is drawn, so a half-width
        window is a half-width film on a perfect connection, and no amount of
