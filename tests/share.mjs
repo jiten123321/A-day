@@ -28,8 +28,19 @@ const FAKE = (withAudio, surface = "browser", w = 1600, h = 900) => `(() => {
   };
 })()`;
 
+/* One browser for the whole suite. Nine separate launches, each with two
+   contexts of its own, took this suite past thirty minutes and it stopped
+   finishing at all — and a suite that cannot finish is worse than no suite,
+   because nobody ever sees what it found. Contexts are cheap; browsers are
+   not. */
+const BROWSER = await launch();
+/* shut the pages, keep the browser */
+const closeAll = async b => {
+  for(const c of b.contexts()) { try { await c.close(); } catch(e){} }
+};
+
 const pair = async (withAudio, surface = "browser") => {
-  const b = await launch();
+  const b = BROWSER;
   const URL = room("share");
   const A = await mkPage(b), B = await mkPage(b);        // A shares, B watches
   await A.addInitScript(FAKE(withAudio, surface));
@@ -38,7 +49,12 @@ const pair = async (withAudio, surface = "browser") => {
   for(const p of [A, B]) await openHour(p, HOUR.watch);
   await A.evaluate(() => { const g = [...document.querySelectorAll("#stageBody button")]
     .find(x => x.textContent.trim() === "Share my screen"); if(g) g.click(); });
-  await wait(6000);                                      // offer, answer, tracks, play
+  /* offer, answer, tracks, play — which takes about a second on a good day
+     and six on a loaded machine, so wait for the thing rather than the time */
+  await until(() => B.evaluate(() => {
+    const v = document.querySelector("#stageBody video");
+    return !!(v && v.srcObject && v.srcObject.getVideoTracks().length); }), 15000);
+  await wait(900);                                       // let applySound settle
   const watcher = await B.evaluate(() => {
     const body = document.querySelector("#stageBody");
     const v = body.querySelector("video"), scr = body.querySelector(".screen");
@@ -57,7 +73,7 @@ const pair = async (withAudio, surface = "browser") => {
              maxOff: mx ? mx.classList.contains("off") : null,
              cinemaAfterPress: null }; });
   const errs = [...A._errs, ...B._errs];
-  await b.close();
+  await closeAll(b);
   return { watcher, sharer, errs };
 };
 
@@ -112,7 +128,7 @@ await s.step("sharing a window says the same", async () => {
 });
 
 await s.step("the sharer of a whole screen cannot fill the screen with it", async () => {
-  const b2 = await launch();
+  const b2 = BROWSER;
   const URL = room("mirror");
   const A = await mkPage(b2);
   await A.addInitScript(FAKE(false, "monitor"));
@@ -120,7 +136,9 @@ await s.step("the sharer of a whole screen cannot fill the screen with it", asyn
   await openHour(A, HOUR.watch);
   await A.evaluate(() => { const g = [...document.querySelectorAll("#stageBody button")]
     .find(x => x.textContent.trim() === "Share my screen"); if(g) g.click(); });
-  await wait(2500);
+  await until(() => A.evaluate(() => {
+    const v = document.querySelector("#stageBody video");
+    return !!(v && v.srcObject && v.srcObject.getVideoTracks().length); }), 12000);
   await A.evaluate(() => { const m = document.querySelector("#stageBody .maxbtn"); if(m) m.click(); });
   await wait(800);
   const r = await A.evaluate(() => ({
@@ -129,7 +147,7 @@ await s.step("the sharer of a whole screen cannot fill the screen with it", asyn
     note: document.querySelector("#stageBody .sharebar").textContent.trim(),
     title: document.querySelector("#stageBody .maxbtn").title }));
   const errs = A._errs.slice();
-  await b2.close();
+  await closeAll(b2);
   return [!r.cinema && !r.full && /feeds back on itself/i.test(r.note)
           && /Can't fill the screen/i.test(r.title) && errs.length === 0,
           "cinema=" + r.cinema + " fullscreen=" + r.full + ' · "' + r.note.slice(0, 120) + '"'
@@ -137,7 +155,7 @@ await s.step("the sharer of a whole screen cannot fill the screen with it", asyn
 });
 
 await s.step("sharing a tab still fills the screen normally", async () => {
-  const b2 = await launch();
+  const b2 = BROWSER;
   const URL = room("tabmax");
   const A = await mkPage(b2);
   await A.addInitScript(FAKE(true, "browser"));
@@ -145,13 +163,15 @@ await s.step("sharing a tab still fills the screen normally", async () => {
   await openHour(A, HOUR.watch);
   await A.evaluate(() => { const g = [...document.querySelectorAll("#stageBody button")]
     .find(x => x.textContent.trim() === "Share my screen"); if(g) g.click(); });
-  await wait(2500);
+  await until(() => A.evaluate(() => {
+    const v = document.querySelector("#stageBody video");
+    return !!(v && v.srcObject && v.srcObject.getVideoTracks().length); }), 12000);
   await A.evaluate(() => { const m = document.querySelector("#stageBody .maxbtn"); if(m) m.click(); });
   await wait(800);
   const cinema = await A.evaluate(() =>
     document.querySelector("#stageBody .room").classList.contains("cinema"));
   const errs = A._errs.slice();
-  await b2.close();
+  await closeAll(b2);
   return [cinema && errs.length === 0, "cinema: " + cinema + (errs.length ? " · " + errs[0] : "")];
 });
 
@@ -169,7 +189,7 @@ const UA = {
 };
 
 const shareAs = async (ua, surface) => {
-  const b2 = await launch();
+  const b2 = BROWSER;
   const A = await mkPage(b2);
   if(ua) await A.addInitScript(
     `Object.defineProperty(navigator, 'userAgent', { get: () => ${JSON.stringify(ua)} });`);
@@ -178,10 +198,11 @@ const shareAs = async (ua, surface) => {
   await openHour(A, HOUR.watch);
   await A.evaluate(() => { const g = [...document.querySelectorAll("#stageBody button")]
     .find(x => x.textContent.trim() === "Share my screen"); if(g) g.click(); });
-  await wait(2500);
-  const note = await A.evaluate(() =>
-    document.querySelector("#stageBody .sharebar").textContent.trim());
-  await b2.close();
+  const note = await until(async () => {
+    const t = await A.evaluate(() =>
+      document.querySelector("#stageBody .sharebar").textContent.trim());
+    return t && !/Pick the tab/i.test(t) ? t : null; }, 12000);
+  await closeAll(b2);
   return note;
 };
 
@@ -203,7 +224,7 @@ await s.step("and Chrome is told neither of those things", async () => {
 
 /* "The quality dropped" is a feeling until it is a number. */
 await s.step("a live share reports the size it is actually sending", async () => {
-  const b2 = await launch();
+  const b2 = BROWSER;
   const URL = room("qual");
   const A = await mkPage(b2), B = await mkPage(b2);
   await A.addInitScript(FAKE(true, "browser", 1600, 900));
@@ -218,13 +239,13 @@ await s.step("a live share reports the size it is actually sending", async () =>
     return q && !q.hidden ? q.textContent.trim() : ""; });
   const his = await until(async () => (await read(A)).match(/\d+×\d+/) ? await read(A) : null, 20000);
   const hers = await until(async () => (await read(B)).match(/\d+×\d+/) ? await read(B) : null, 20000);
-  await b2.close();
+  await closeAll(b2);
   return [/\d+×\d+/.test(his || "") && /\d+×\d+/.test(hers || ""),
           'sharer: "' + (his || "(nothing)") + '" · watcher: "' + (hers || "(nothing)") + '"'];
 });
 
 await s.step("a tab too small to be worth sharing says so", async () => {
-  const b2 = await launch();
+  const b2 = BROWSER;
   const URL = room("small");
   const A = await mkPage(b2), B = await mkPage(b2);
   await A.addInitScript(FAKE(true, "browser", 640, 360));
@@ -237,7 +258,7 @@ await s.step("a tab too small to be worth sharing says so", async () => {
     const q = await A.evaluate(() => { const e = document.querySelector("#stageBody .qbar");
       return e && !e.hidden ? e.textContent.trim() : ""; });
     return /window bigger|×/.test(q) ? q : null; }, 20000);
-  await b2.close();
+  await closeAll(b2);
   return [/make the window bigger/i.test(note || ""), '"' + (note || "(nothing)") + '"'];
 });
 
@@ -245,7 +266,7 @@ await s.step("a tab too small to be worth sharing says so", async () => {
    smears on a screen at any bitrate. The picture being grainy at a size that
    should look fine is a codec problem, so the readout names it. */
 await s.step("the share negotiates VP9 rather than falling back to VP8", async () => {
-  const b2 = await launch();
+  const b2 = BROWSER;
   const URL = room("codec");
   const A = await mkPage(b2), B = await mkPage(b2);
   await A.addInitScript(FAKE(true, "browser", 1280, 720));
@@ -276,7 +297,7 @@ await s.step("the share negotiates VP9 rather than falling back to VP8", async (
   }), 20000);
   const shown = await A.evaluate(() => { const q = document.querySelector("#stageBody .qbar");
     return q && !q.hidden ? q.textContent.trim() : ""; });
-  await b2.close();
+  await closeAll(b2);
   return [/vp9/i.test(used || ""),
           "offered first: " + (used || "(nothing)") + ' · bar: "' + shown.slice(0, 70) + '"'];
 });
@@ -286,7 +307,7 @@ await s.step("the share negotiates VP9 rather than falling back to VP8", async (
    has to outlive that, because the connection carrying it is between the two
    machines and does not care. */
 await s.step("the picture survives the signalling socket dropping", async () => {
-  const b2 = await launch();
+  const b2 = BROWSER;
   const URL = room("blip");
   const A = await mkPage(b2), B = await mkPage(b2);
   await A.addInitScript(FAKE(true, "browser", 1280, 720));
@@ -311,12 +332,14 @@ await s.step("the picture survives the signalling socket dropping", async () => 
 
   /* and once it comes back */
   const back = await until(() => B.evaluate(() => SYNC.live), 25000);
-  await wait(2500);
+  await until(() => B.evaluate(() => {
+    const v = document.querySelector("#stageBody video");
+    return !!(v && v.srcObject && v.srcObject.getVideoTracks().length); }), 12000);
   const after = await B.evaluate(() => {
     const v = document.querySelector("#stageBody video");
     return { live: SYNC.live, stream: !!v.srcObject,
              tracks: v.srcObject ? v.srcObject.getVideoTracks().length : 0 }; });
-  await b2.close();
+  await closeAll(b2);
   return [up && during.stream && during.tracks > 0 && back && after.stream && after.tracks > 0,
           "during the gap " + JSON.stringify(during) + " · after " + JSON.stringify(after)];
 });
@@ -325,7 +348,7 @@ await s.step("the picture survives the signalling socket dropping", async () => 
    width fills a quarter of the screen. Turning the picture a quarter turn
    lets its long side run down the long side of the phone. */
 await s.step("expanding on an upright phone turns the film and fills it", async () => {
-  const b2 = await launch();
+  const b2 = BROWSER;
   const URL = room("turn");
   const A = await mkPage(b2);
   const P = await mkPage(b2, { context: { viewport: { width: 393, height: 852 },
@@ -358,11 +381,18 @@ await s.step("expanding on an upright phone turns the film and fills it", async 
   await wait(900);
   const after = await picture();
 
-  /* and if she actually rotates the phone, it should stop turning it for her */
+  /* And if she actually rotates the phone it should stop turning it for her.
+     The viewport cannot be resized while the page is filling the screen —
+     Chrome refuses to resize a maximized window — so come back out, turn the
+     phone, and go in again, which is also the order she would do it in. */
+  await P.evaluate(() => { const m = document.querySelector("#stageBody .maxbtn"); if(m) m.click(); });
+  await wait(500);
   await P.setViewportSize({ width: 852, height: 393 });
+  await wait(500);
+  await P.evaluate(() => { const m = document.querySelector("#stageBody .maxbtn"); if(m) m.click(); });
   await wait(700);
   const landscape = await picture();
-  await b2.close();
+  await closeAll(b2);
 
   const grew = after.area / before.area;
   return [!before.turned && after.turned && grew > 2.5 && !landscape.turned,
@@ -371,4 +401,5 @@ await s.step("expanding on an upright phone turns the film and fills it", async 
           + !landscape.turned];
 });
 
+await BROWSER.close();
 s.done();
